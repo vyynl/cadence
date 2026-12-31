@@ -21,7 +21,7 @@ defmodule Cadence.Server.ProjectAdmin do
   require Logger
 
   alias Cadence.Server.{Portfolio, Repo, Sync, SyncNotifier}
-  alias Cadence.Shared.Node
+  alias Cadence.Shared.{Node, Project}
 
   @doc "Set a node's pinned flag, ensuring it belongs to the project."
   @spec set_pinned(Ecto.UUID.t() | String.t(), Ecto.UUID.t() | String.t(), boolean()) ::
@@ -57,6 +57,41 @@ defmodule Cadence.Server.ProjectAdmin do
   end
 
   def set_pinned(_project_id, _node_id, _pinned), do: {:error, :not_found}
+
+  @doc """
+  Update a project's short primer/description.
+
+  The project changeset normalizes whitespace and enforces the 240-character
+  limit; callers own the role check.
+  """
+  @spec update_primer(Ecto.UUID.t() | String.t(), String.t() | nil) ::
+          {:ok, Project.t()} | {:error, :not_found | Ecto.Changeset.t()}
+  def update_primer(project_id, description) do
+    with {:ok, id} <- Ecto.UUID.cast(project_id),
+         %Project{} = project <- Repo.get(Project, id) do
+      project
+      |> Project.changeset(%{description: description})
+      |> Repo.update()
+    else
+      _other -> {:error, :not_found}
+    end
+  end
+
+  @doc "Star or unstar a project in the dashboard Spotlight (site-admin UI)."
+  @spec set_starred(Ecto.UUID.t() | String.t(), boolean()) ::
+          {:ok, Project.t()} | {:error, :not_found | Ecto.Changeset.t()}
+  def set_starred(project_id, starred) when is_boolean(starred) do
+    with {:ok, id} <- Ecto.UUID.cast(project_id),
+         %Project{} = project <- Repo.get(Project, id) do
+      project
+      |> Project.changeset(%{starred: starred})
+      |> Repo.update()
+    else
+      _other -> {:error, :not_found}
+    end
+  end
+
+  def set_starred(_project_id, _starred), do: {:error, :not_found}
 
   defp finish({:ok, {node, false}}), do: {:ok, node}
 

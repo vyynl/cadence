@@ -131,6 +131,94 @@ defmodule Cadence.ServerWeb.ProjectPane do
     end
   end
 
+  @doc "Star or unstar the project in the dashboard Spotlight (site admin only)."
+  def toggle_starred(socket) do
+    project = socket.assigns.project
+    user = socket.assigns[:current_user]
+
+    if project && Authorization.site_admin?(user) do
+      case ProjectAdmin.set_starred(project.id, not project.starred) do
+        {:ok, updated} ->
+          message =
+            if updated.starred,
+              do: "Starred in the dashboard spotlight.",
+              else: "Removed from the dashboard spotlight."
+
+          {:noreply, socket |> assign(:project, updated) |> put_flash(:info, message)}
+
+        {:error, _reason} ->
+          {:noreply, put_flash(socket, :error, "Could not update the spotlight star.")}
+      end
+    else
+      {:noreply,
+       put_flash(socket, :error, "Only site admins can star projects for the spotlight.")}
+    end
+  end
+
+  @doc "Open the project primer editor (owner/trusted only)."
+  def edit_primer(socket) do
+    if socket.assigns.can_manage? do
+      project = socket.assigns.project
+
+      {:noreply,
+       assign(socket,
+         editing_primer?: true,
+         primer_value: (project && project.description) || "",
+         primer_error: nil
+       )}
+    else
+      {:noreply,
+       put_flash(socket, :error, "Only project owners and trusted members can edit the primer.")}
+    end
+  end
+
+  @doc "Close the project primer editor."
+  def cancel_primer(socket) do
+    {:noreply, assign(socket, editing_primer?: false, primer_error: nil)}
+  end
+
+  @doc "Save the project primer (owner/trusted only; re-checks membership)."
+  def save_primer(socket, description) do
+    project = socket.assigns.project
+    user = socket.assigns[:current_user]
+
+    membership =
+      if project && user do
+        Portfolio.membership_for(user.id, project.id)
+      end
+
+    if project && Authorization.can_manage?(membership) do
+      case ProjectAdmin.update_primer(project.id, description) do
+        {:ok, updated} ->
+          {:noreply,
+           socket
+           |> assign(
+             project: updated,
+             editing_primer?: false,
+             primer_value: updated.description || "",
+             primer_error: nil,
+             page_description:
+               updated.description ||
+                 "#{updated.name} on Cadence — session history and repository snapshot."
+           )
+           |> put_flash(:info, "Project primer saved.")}
+
+        {:error, %Ecto.Changeset{} = changeset} ->
+          {:noreply,
+           assign(socket,
+             primer_value: description || "",
+             primer_error: primer_error(changeset)
+           )}
+
+        {:error, _reason} ->
+          {:noreply, put_flash(socket, :error, "Could not save the project primer.")}
+      end
+    else
+      {:noreply,
+       put_flash(socket, :error, "Only project owners and trusted members can edit the primer.")}
+    end
+  end
+
   @doc """
   Toggle the unfiltered (raw) view for the selected node (owner/trusted only).
   """
@@ -301,7 +389,11 @@ defmodule Cadence.ServerWeb.ProjectPane do
       path_error: nil,
       provenance: nil,
       node_in_graph?: true,
-      history_page: nil
+      history_page: nil,
+      editing_primer?: false,
+      primer_value: "",
+      primer_error: nil,
+      site_admin?: false
     ]
   end
 
@@ -387,7 +479,11 @@ defmodule Cadence.ServerWeb.ProjectPane do
           members: auth.members,
           can_pin?: auth.can_pin? == true,
           can_manage?: auth.can_manage? == true,
-          raw_view?: raw_view?
+          raw_view?: raw_view?,
+          editing_primer?: false,
+          primer_value: project.description || "",
+          primer_error: nil,
+          site_admin?: Authorization.site_admin?(socket.assigns[:current_user])
         )
 
       {:loaded, socket}
@@ -665,6 +761,13 @@ defmodule Cadence.ServerWeb.ProjectPane do
     Enum.map(memberships, fn membership ->
       %{membership: membership, user: Map.get(users, membership.user_id)}
     end)
+  end
+
+  defp primer_error(%Ecto.Changeset{errors: errors}) do
+    case Keyword.get_values(errors, :description) do
+      [{message, _opts} | _rest] -> message
+      [] -> "Could not save the project primer."
+    end
   end
 
   defp clear_repo(socket, path \\ "") do

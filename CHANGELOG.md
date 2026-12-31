@@ -75,6 +75,14 @@ Notable changes to Cadence. The format follows
 
 ### Changed
 
+- Project primers and curated Spotlight: projects now have a short description
+  (1–2 sentences, max 240 characters) shown under the project title and in the
+  dashboard Spotlight, editable by owners/trusted members from the project
+  header. Site admins get a star toggle opposite the project title to add or
+  remove a project from the Spotlight; existing projects were backfilled as
+  starred and new projects opt in. The members panel is always expanded and
+  stretched to the row/graph height, and the graph truncation banner sits above
+  the shared members+graph row.
 - Web UX pivot: the one-item desktop **Portfolio** nav was removed (the brand
   logo is the home link; the mobile bottom bar keeps a Home tab), and a global
   header search combobox now ranks projects, redacted session nodes, preview-

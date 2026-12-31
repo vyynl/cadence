@@ -43,6 +43,23 @@ defmodule Cadence.Shared.ProjectTest do
       refute changeset.valid?
       assert errors_on(changeset, :owner_id) != []
     end
+
+    test "normalizes the primer description and limits it to 240 characters" do
+      changeset = Project.changeset(Map.put(@valid_attrs, :description, "  A short\n  primer.  "))
+
+      assert changeset.valid?
+      assert Ecto.Changeset.get_change(changeset, :description) == "A short primer."
+
+      blank = Project.changeset(Map.put(@valid_attrs, :description, "   \n "))
+      assert blank.valid?
+      assert Ecto.Changeset.get_change(blank, :description) == nil
+
+      too_long =
+        Project.changeset(Map.put(@valid_attrs, :description, String.duplicate("a", 241)))
+
+      refute too_long.valid?
+      assert "must be at most 240 characters" in errors_on(too_long, :description)
+    end
   end
 
   defp errors_on(changeset, field) do

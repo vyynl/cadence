@@ -171,13 +171,16 @@ for compose/release installs, the project hub, and manual registration.
 
 ## What’s in the box
 
-- **Portfolio dashboard** — project spotlight with real recent-node charts,
-  activity-ordered cards, and a dark-default persisted light/dark theme.
+- **Portfolio dashboard** — a Spotlight for site-admin-starred projects with
+  short project primers and real recent-node charts, plus activity-ordered
+  cards for every public project and a dark-default persisted light/dark theme.
 - **Dashboard Config** — admin-only Portfolio Studio (`/account/portfolio`):
   curated and custom RGB palettes, logo/favicon colors, site/banner branding,
   profile picture upload/link/crop, and a draggable block layout with Bio,
   automated stats/activity, Markdown Note, and project blocks, hover variation
   previews, and a live preview. Defaults preserve the original dashboard.
+  Site admins star/unstar projects for the Spotlight from the project header;
+  owners/trusted members can set a short project primer there too.
 - **Global search** — header finder (`/` or ⌘K/Ctrl-K) with fuzzy autocomplete
   across projects, session nodes, preview-snapshot file paths/contents, and
   languages (`lang:elixir`), with keyboard navigation and redacted, quarantine-

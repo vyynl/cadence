@@ -31,6 +31,7 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
     assert html =~ "data-portfolio-grid"
     assert html =~ "data-site-search"
     assert html =~ ~s(id="site-search-input")
+    assert html =~ "data-spotlight-tab"
     refute html =~ "data-portfolio-search"
     refute html =~ ~s(id="portfolio-top-search")
     refute html =~ ~s(id="portfolio-search")
@@ -261,20 +262,49 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
     assert html =~ ~s(href="/?project=older")
   end
 
+  test "only starred projects appear in the spotlight and its primer is shown", %{conn: conn} do
+    featured =
+      insert_project("featured", "Featured project", ~U[2026-10-24 00:00:00Z], %{
+        description: "A short primer for the featured project."
+      })
+
+    hidden =
+      insert_project("hidden", "Hidden project", ~U[2026-10-23 00:00:00Z], %{
+        starred: false
+      })
+
+    insert_node(featured, %{created_at: ~U[2026-10-27 00:00:00Z]})
+    insert_node(hidden, %{created_at: ~U[2026-10-26 00:00:00Z]})
+
+    html = conn |> get("/") |> html_response(200)
+
+    assert html =~ ~s(data-spotlight-tab="featured")
+    refute html =~ ~s(data-spotlight-tab="hidden")
+    assert html =~ "A short primer for the featured project."
+    assert html =~ ~s(data-project-card)
+    assert html =~ "Hidden project"
+  end
+
   test "renders an empty portfolio", %{conn: conn} do
     html = conn |> get("/") |> html_response(200)
 
     assert html =~ "No public projects yet."
   end
 
-  defp insert_project(slug, name, created_at) do
+  defp insert_project(slug, name, created_at, attrs \\ %{}) do
     %Project{}
-    |> Project.changeset(%{
-      name: name,
-      slug: slug,
-      owner_id: Ecto.UUID.generate(),
-      created_at: created_at
-    })
+    |> Project.changeset(
+      Map.merge(
+        %{
+          name: name,
+          slug: slug,
+          owner_id: Ecto.UUID.generate(),
+          created_at: created_at,
+          starred: true
+        },
+        attrs
+      )
+    )
     |> Repo.insert!()
   end
 

@@ -43,9 +43,11 @@ docker compose -f docker-compose.demo.yml down -v
   changes**; **Reset to defaults** restores the original dashboard.
 - **Account profile** (`/account`) — manage the profile picture used by Bio
   blocks, including upload/link, click-to-crop/zoom, and removal.
-- **Project overview** (`/p/cadence-demo`) — pan/scroll the horizontal session
-  strip above the preview, select nodes, browse directories and files, and open
-  any `.md` file to see rendered Markdown with
+- **Project overview** (`/p/cadence-demo`) — read the project primer under the
+  title (owners/trusted can edit it), star/unstar the project for the dashboard
+  Spotlight from the header as the demo owner (site admin), pan/scroll the
+  horizontal session strip above the preview, select nodes, browse directories
+  and files, and open any `.md` file to see rendered Markdown with
   syntax-highlighted fenced code.
 - **History and review** — browse paged history, open the meld proposal, and
   inspect a run from the Runs tab.

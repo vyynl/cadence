@@ -1430,6 +1430,15 @@
     overflow-wrap: anywhere;
   }
 
+  .spotlight-primer {
+    max-width: 36rem;
+    margin: 0.55rem 0 0;
+    color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+    font-size: 0.9rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
   .spotlight-latest {
     margin-top: 0.35rem;
     padding: 0.75rem 0.85rem;
@@ -1942,7 +1951,21 @@
     }
   }
 
-  .dag-rail .callout {
+  .project-home > .callout {
+    margin: 0;
+  }
+
+  .star-button.is-starred svg {
+    fill: currentColor;
+  }
+
+  .primer-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .primer-form .field {
     margin: 0;
   }
 

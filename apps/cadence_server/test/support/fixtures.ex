@@ -15,7 +15,8 @@ defmodule Cadence.ServerFixtures do
     defaults = %{
       name: "Test Project",
       slug: "project-#{System.unique_integer([:positive, :monotonic])}",
-      owner_id: owner_id
+      owner_id: owner_id,
+      starred: true
     }
 
     %Project{}

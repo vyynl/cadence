@@ -58,7 +58,8 @@ In scope:
   redaction/quarantine boundaries, Markdown rendering and syntax highlighting,
   proposal/review/run pages, authentication, sessions, personal access tokens,
   passkeys/WebAuthn ceremonies and `passkeys.js`, Dashboard Config admin
-  authorization, profile picture upload/link/crop and `/avatars/:user_id`,
+  authorization, project primer editing and Spotlight star/unstar authorization,
+  profile picture upload/link/crop and `/avatars/:user_id`,
   `/sync/*`, rate limits and body limits, meld/union pipeline, secret
   detection/quarantine/incidents, action runs and artifact downloads, and the
   Docker socket-proxy boundary.

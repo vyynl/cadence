@@ -16,6 +16,8 @@ defmodule Cadence.Shared.Project do
   schema "projects" do
     field(:name, :string)
     field(:slug, :string)
+    field(:description, :string)
+    field(:starred, :boolean, default: false)
     field(:owner_id, Ecto.UUID)
     field(:docs_schema, :map, default: %{})
     field(:docker_image, :string)
@@ -34,17 +36,36 @@ defmodule Cadence.Shared.Project do
       :id,
       :name,
       :slug,
+      :description,
+      :starred,
       :owner_id,
       :docs_schema,
       :docker_image,
       :created_at
     ])
+    |> normalize_description()
     |> put_default_created_at()
     |> truncate_created_at()
     |> validate_required([:name, :slug, :owner_id, :created_at])
+    |> validate_length(:description, max: 240, message: "must be at most 240 characters")
     |> validate_format(:slug, ~r/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     |> unique_constraint(:slug)
     |> SharedChangeset.validate_uuid(:owner_id)
+  end
+
+  defp normalize_description(changeset) do
+    case get_change(changeset, :description) do
+      text when is_binary(text) ->
+        normalized =
+          text
+          |> String.replace(~r/\s+/u, " ")
+          |> String.trim()
+
+        put_change(changeset, :description, if(normalized == "", do: nil, else: normalized))
+
+      _other ->
+        changeset
+    end
   end
 
   defp put_default_created_at(changeset) do

@@ -11,7 +11,8 @@ defmodule Cadence.ServerWeb.PortfolioController do
   def index(conn, params) do
     settings = PortfolioSettings.current()
     projects = Portfolio.list_projects()
-    spotlight = select_spotlight(projects, params["project"])
+    starred = Enum.filter(projects, & &1.project.starred)
+    spotlight = select_spotlight(starred, params["project"])
     avatar = ProfilePhotos.summary(settings.profile_user_id)
 
     render(conn, :index,

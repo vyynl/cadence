@@ -40,6 +40,37 @@ defmodule Cadence.Server.ProjectAdminTest do
     assert seq(node.id) > pinned_seq
   end
 
+  test "updates and clears a project primer through the project changeset" do
+    project = insert_project()
+
+    assert {:ok, updated} = ProjectAdmin.update_primer(project.id, "  A short\n primer. ")
+    assert updated.description == "A short primer."
+    assert Repo.get!(Project, project.id).description == "A short primer."
+
+    assert {:ok, cleared} = ProjectAdmin.update_primer(project.id, "   ")
+    assert cleared.description == nil
+
+    assert {:error, %Ecto.Changeset{}} =
+             ProjectAdmin.update_primer(project.id, String.duplicate("a", 241))
+
+    assert ProjectAdmin.update_primer("not-an-id", "primer") == {:error, :not_found}
+  end
+
+  test "stars and unstars a project" do
+    project = insert_project()
+
+    assert {:ok, starred} = ProjectAdmin.set_starred(project.id, true)
+    assert starred.starred
+    assert Repo.get!(Project, project.id).starred
+
+    assert {:ok, unstarred} = ProjectAdmin.set_starred(project.id, false)
+    refute unstarred.starred
+    refute Repo.get!(Project, project.id).starred
+
+    assert ProjectAdmin.set_starred(project.id, :yes) == {:error, :not_found}
+    assert ProjectAdmin.set_starred("not-an-id", true) == {:error, :not_found}
+  end
+
   test "rejects nodes outside the project and invalid flags" do
     project = insert_project()
     other = insert_project("other")

@@ -160,9 +160,33 @@ defmodule Cadence.Server.DemoSeed do
     viewer = upsert_user!("viewer@demo.local")
     _outsider = upsert_user!("outsider@demo.local")
 
-    demo = create_project!(%{name: "Cadence Demo", slug: @demo_slug, owner_id: owner.id})
-    review = create_project!(%{name: "Meld Review", slug: @review_slug, owner_id: owner.id})
-    imported = create_project!(%{name: "Imported Demo", slug: @imported_slug, owner_id: owner.id})
+    demo =
+      create_project!(%{
+        name: "Cadence Demo",
+        slug: @demo_slug,
+        owner_id: owner.id,
+        description:
+          "A small project used to explore the Cadence web UI and its session history.",
+        starred: true
+      })
+
+    review =
+      create_project!(%{
+        name: "Meld Review",
+        slug: @review_slug,
+        owner_id: owner.id,
+        description: "A review workspace for meld proposals, approvals, and incident handling.",
+        starred: true
+      })
+
+    imported =
+      create_project!(%{
+        name: "Imported Demo",
+        slug: @imported_slug,
+        owner_id: owner.id,
+        description: "An imported Git history with 160 sessions and a quarantined snapshot.",
+        starred: true
+      })
 
     add_membership!(demo, owner, :owner)
     add_membership!(demo, approver, :viewer)

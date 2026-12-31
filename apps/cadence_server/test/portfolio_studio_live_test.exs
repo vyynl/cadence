@@ -446,7 +446,8 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
     defaults = %{
       name: "Project",
       slug: "project-#{System.unique_integer([:positive])}",
-      owner_id: owner_id
+      owner_id: owner_id,
+      starred: true
     }
 
     %Cadence.Shared.Project{}

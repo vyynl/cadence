@@ -66,8 +66,9 @@ repository browser (`/p/:slug`), paged history, public proposal links, and the
 review/run/account pages. The server renders snapshots read-only from its Git
 store and never trusts raw user HTML.
 
-- **Portfolio** — project spotlight with real recent-node charts, activity
-  ordering, dark-default persisted light/dark theme, and View Transition
+- **Portfolio** — Spotlight over site-admin-starred projects with short primers
+  and real recent-node charts, an activity-ordered index of every public
+  project, dark-default persisted light/dark theme, and View Transition
   navigation.
 - **Dashboard Config (Portfolio Studio)** — admin-only `/account/portfolio`
   (site-admin flag on `users`) backed by singleton JSONB `portfolio_settings`:
@@ -82,10 +83,12 @@ store and never trusts raw user HTML.
   preview snapshot only after the full quarantine scan; sensitive paths and
   binaries are skipped and snippets use redacted text, with an in-process
   snapshot-index cache.
-- **Project workspace** — full-width horizontal read-only session strip
-  (depth left-to-right, siblings in lanes) above a full-width preview pane,
-  repository tree/file view, rendered READMEs and Markdown files, and paged
-  history.
+- **Project workspace** — primer under the title (owner/trusted editing,
+  max 240 chars), site-admin star toggle opposite the title for the dashboard
+  Spotlight, expanded members panel alongside the full-width horizontal
+  read-only session strip (depth left-to-right, siblings in lanes) with the
+  truncation banner above the row, a full-width preview pane, repository
+  tree/file view, rendered READMEs and Markdown files, and paged history.
 - **Markdown** — sanitized `MDEx` rendering with raw HTML disabled; clicked
   Markdown files, READMEs, and portfolio Note blocks use the same pipeline.
   Fenced code blocks are syntax-highlighted server-side with MDEx’s Lumis

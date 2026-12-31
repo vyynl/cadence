@@ -25,6 +25,7 @@ defmodule Cadence.ServerWeb.PortfolioStudioLive do
     user = socket.assigns.current_user
     draft = %{settings | profile_user_id: user.id}
     projects = Portfolio.list_projects()
+    starred = Enum.filter(projects, & &1.project.starred)
     avatar = ProfilePhotos.summary(user.id)
 
     socket =
@@ -42,7 +43,7 @@ defmodule Cadence.ServerWeb.PortfolioStudioLive do
       |> assign(:rgb, rgb_from_hex(draft.custom_accent))
       |> assign(:errors, %{})
       |> assign(:projects, projects)
-      |> assign(:spotlight, select_spotlight(projects, nil))
+      |> assign(:spotlight, select_spotlight(starred, nil))
       |> assign(:palettes, PortfolioSettings.palettes())
       |> assign(:addable_blocks, PortfolioSettings.addable_blocks())
       |> assign(:max_blocks, PortfolioSettings.max_blocks())

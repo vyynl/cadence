@@ -906,6 +906,51 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
       refute html =~ "Show raw content"
       refute html =~ "Members ("
       refute html =~ "owner@example.com"
+      refute html =~ "toggle_starred"
+      refute html =~ "edit_primer"
+    end
+
+    test "owners can edit the project primer from the header", %{
+      conn: conn,
+      owner: owner,
+      project: project
+    } do
+      {:ok, view, html} = live(signed_conn(conn, owner), "/p/auth-demo")
+
+      assert html =~ "Add primer"
+      assert html =~ ~s(phx-click="edit_primer")
+      refute html =~ ~s(phx-click="toggle_starred")
+
+      render_click(view, "edit_primer", %{})
+      html = render_submit(view, "save_primer", %{"primer" => "  A short\n primer.  "})
+
+      assert html =~ "A short primer."
+      assert html =~ "Edit primer"
+      assert Repo.get!(Project, project.id).description == "A short primer."
+
+      render_click(view, "edit_primer", %{})
+      html = render_submit(view, "save_primer", %{"primer" => ""})
+      refute html =~ "A short primer."
+      assert Repo.get!(Project, project.id).description == nil
+    end
+
+    test "site admins can star and unstar the project from the header", %{
+      conn: conn,
+      project: project
+    } do
+      admin = seed_user("admin-star@example.com", "Star Admin")
+      {:ok, admin} = Cadence.Server.Accounts.set_site_admin(admin, true)
+
+      {:ok, view, html} = live(signed_conn(conn, admin), "/p/auth-demo")
+      assert html =~ ~s(phx-click="toggle_starred")
+
+      html = render_click(view, "toggle_starred", %{})
+      assert html =~ "Starred"
+      assert Repo.get!(Project, project.id).starred
+
+      html = render_click(view, "toggle_starred", %{})
+      refute html =~ "Starred"
+      refute Repo.get!(Project, project.id).starred
     end
 
     test "owners can pin and unpin nodes and see members", %{

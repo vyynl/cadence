@@ -40,6 +40,26 @@ defmodule Cadence.ServerWeb.ProjectLive do
     ProjectPane.toggle_pin(socket, node_id)
   end
 
+  def handle_event("toggle_starred", _params, socket) do
+    ProjectPane.toggle_starred(socket)
+  end
+
+  def handle_event("edit_primer", _params, socket) do
+    ProjectPane.edit_primer(socket)
+  end
+
+  def handle_event("cancel_primer", _params, socket) do
+    ProjectPane.cancel_primer(socket)
+  end
+
+  def handle_event("save_primer", %{"primer" => primer}, socket) do
+    ProjectPane.save_primer(socket, primer)
+  end
+
+  def handle_event("save_primer", _params, socket) do
+    ProjectPane.save_primer(socket, "")
+  end
+
   def handle_event("toggle_raw", _params, socket) do
     ProjectPane.toggle_raw(socket)
   end
@@ -99,16 +119,77 @@ defmodule Cadence.ServerWeb.ProjectLive do
       </article>
     <% else %>
       <article class="space-y-5">
-        <Core.page_header eyebrow="Project" title={@project.name}>
+        <Core.page_header
+          eyebrow="Project"
+          title={@project.name}
+          subtitle={@project.description}
+        >
           <:meta>
             <div class="flex flex-wrap items-center gap-2 text-sm">
               <span class="muted">/{@project.slug}</span>
               <span :if={@imported?} class="flag-badge">imported</span>
             </div>
           </:meta>
+          <:actions>
+            <Core.button
+              :if={@can_manage? and !@editing_primer?}
+              type="button"
+              variant={:ghost}
+              size={:sm}
+              phx-click="edit_primer"
+            >
+              {if @project.description, do: "Edit primer", else: "Add primer"}
+            </Core.button>
+            <Core.button
+              :if={@site_admin?}
+              type="button"
+              variant={if @project.starred, do: :primary, else: :outline}
+              size={:sm}
+              class={["star-button", @project.starred && "is-starred"]}
+              phx-click="toggle_starred"
+              aria-pressed={to_string(@project.starred)}
+              title={if @project.starred, do: "Remove from dashboard spotlight", else: "Star for dashboard spotlight"}
+            >
+              <Core.icon name="star" class="size-4" />
+              {if @project.starred, do: "Starred", else: "Star"}
+            </Core.button>
+          </:actions>
         </Core.page_header>
 
+        <form :if={@editing_primer?} class="primer-form section-card" phx-submit="save_primer">
+          <Core.field
+            label="Project primer"
+            for="project-primer"
+            hint="One or two sentences (max 240 characters), shown here and on the portfolio spotlight."
+            error={@primer_error}
+          >
+            <textarea
+              id="project-primer"
+              name="primer"
+              maxlength="240"
+              rows="2"
+              class="textarea textarea-bordered w-full"
+              placeholder="What is this project about?"
+            >{@primer_value}</textarea>
+          </Core.field>
+          <div class="studio-form-actions">
+            <Core.button type="submit" variant={:primary} size={:sm}>Save primer</Core.button>
+            <Core.button type="button" variant={:ghost} size={:sm} phx-click="cancel_primer">
+              Cancel
+            </Core.button>
+          </div>
+        </form>
+
         <div class="project-home">
+          <Core.callout :if={@node_total > @dag_layout.count} kind={:note}>
+            <p>
+              Showing the newest {@dag_layout.count} of {@node_total} commits.
+              <.link class="link text-primary font-medium" navigate={~p"/p/#{@project.slug}/history"}>
+                Browse the full history
+              </.link>
+            </p>
+          </Core.callout>
+
           <div class={["project-overview", if(!@members, do: "project-overview-solo")]}>
             <section :if={@members} class="members-panel section-card" aria-label="Project members">
               <p class="eyebrow members-panel-title">Members ({length(@members)})</p>
@@ -122,15 +203,6 @@ defmodule Cadence.ServerWeb.ProjectLive do
             </section>
 
             <div class="dag-rail" data-project-graph>
-              <Core.callout :if={@node_total > @dag_layout.count} kind={:note}>
-                <p>
-                  Showing the newest {@dag_layout.count} of {@node_total} commits.
-                  <.link class="link text-primary font-medium" navigate={~p"/p/#{@project.slug}/history"}>
-                    Browse the full history
-                  </.link>
-                </p>
-              </Core.callout>
-
               <DAG.dag
                 layout={@dag_layout}
                 selected_id={@selected_node && @selected_node.id}

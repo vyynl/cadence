@@ -24,10 +24,26 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
   attr :preview, :boolean, default: false
 
   def page(assigns) do
-    block_rows = resolve_block_rows(assigns.settings)
+    spotlight_projects = Enum.filter(assigns.projects, & &1.project.starred)
+
+    spotlight =
+      case assigns.spotlight do
+        %{project: %{starred: true}} = entry -> entry
+        _other -> List.first(spotlight_projects)
+      end
+
+    block_rows =
+      assigns.settings
+      |> resolve_block_rows()
+      |> Enum.map(fn row ->
+        if spotlight, do: row, else: Enum.reject(row, &(&1.type == "spotlight"))
+      end)
+      |> Enum.reject(&(&1 == []))
 
     assigns =
       assigns
+      |> assign(:spotlight, spotlight)
+      |> assign(:spotlight_projects, spotlight_projects)
       |> assign(:block_rows, block_rows)
       |> assign(
         :custom_blocks?,
@@ -70,7 +86,7 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
           >
             <%= case block.type do %>
               <% "spotlight" -> %>
-                <.spotlight projects={@projects} spotlight={@spotlight} />
+                <.spotlight projects={@spotlight_projects} spotlight={@spotlight} />
               <% "projects" -> %>
                 <.project_index projects={@projects} />
               <% "bio" -> %>
@@ -151,6 +167,9 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
                 </Core.badge>
               </div>
               <p class="spotlight-slug">/{entry.project.slug}</p>
+              <p :if={entry.project.description} class="spotlight-primer">
+                {entry.project.description}
+              </p>
 
               <div :if={entry.latest_node} class="spotlight-latest">
                 <p class="spotlight-latest-meta">
