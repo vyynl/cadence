@@ -102,7 +102,7 @@ defmodule Cadence.ServerWeb.SignInPageTest do
 
     html = build_conn() |> get("/sign-in") |> html_response(200)
     assert html =~ ~s(rel="icon")
-    assert html =~ "/assets/favicon.svg"
+    assert html =~ "/favicon.svg"
     assert html =~ "brand-logo"
   end
 

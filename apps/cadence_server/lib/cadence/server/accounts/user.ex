@@ -69,6 +69,15 @@ defmodule Cadence.Server.Accounts.User do
       sensitive?(true)
     end
 
+    # Site-wide Portfolio Studio administrator (spec §7.8). The first account
+    # created on a deployment is promoted automatically; the migration also
+    # promotes the earliest existing account.
+    attribute :site_admin, :boolean do
+      allow_nil?(false)
+      default(false)
+      public?(true)
+    end
+
     # TOTP is Cadence-owned (spec §7.4). The shared secret is stored encrypted
     # by `Cadence.Server.Security.SecretBox`; the plaintext never touches the DB.
     attribute :totp_secret, :string do
@@ -106,7 +115,8 @@ defmodule Cadence.Server.Accounts.User do
         :hashed_password,
         :totp_secret,
         :totp_confirmed_at,
-        :totp_last_used_at
+        :totp_last_used_at,
+        :site_admin
       ])
 
       require_attributes([:hashed_password])
@@ -123,6 +133,12 @@ defmodule Cadence.Server.Accounts.User do
       require_attributes([:hashed_password])
       validate(match(:hashed_password, ~r/^\$(argon2id|argon2i|argon2d|2[aby])\$/))
       require_atomic?(false)
+    end
+
+    update :set_site_admin do
+      description("Grant or revoke site-wide Portfolio Studio administration.")
+      accept([:site_admin])
+      require_attributes([:site_admin])
     end
 
     update :confirm_totp do

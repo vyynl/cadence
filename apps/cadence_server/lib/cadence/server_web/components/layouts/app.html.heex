@@ -72,7 +72,7 @@
       content={assigns[:page_description] || "Cadence — local-first project history, readable in the browser."}
     />
     <link :if={assigns[:canonical_url]} rel="canonical" href={assigns[:canonical_url]} />
-    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <%= if assigns[:load_app_scripts] == false do %>
       <%!-- Token pages load no scripts; browser chrome follows the OS theme. --%>
       <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)" />
@@ -83,6 +83,7 @@
     <%!-- Discover the render-blocking stylesheet before the early theme script so
     cross-document View Transitions see @view-transition on the destination. --%>
     <link rel="stylesheet" href="/assets/css/app.css" />
+    <style :if={portfolio_palette_css(assigns)}><%= portfolio_palette_css(assigns) %></style>
     <%= if assigns[:load_app_scripts] != false do %>
       <script src="/assets/js/theme.js"></script>
     <% end %>
@@ -100,6 +101,7 @@
     <Shell.header
       current_user={assigns[:current_user]}
       app_scripts={assigns[:load_app_scripts] != false}
+      site_title={site_title(assigns)}
       project={assigns[:project]}
       membership={assigns[:membership]}
       active_tab={assigns[:active_tab]}
@@ -117,7 +119,7 @@
       </div>
     </main>
 
-    <Shell.footer />
+    <Shell.footer site_title={site_title(assigns)} />
 
     <Shell.mobile_nav
       current_user={assigns[:current_user]}

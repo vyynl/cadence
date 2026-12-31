@@ -6,19 +6,22 @@ defmodule Cadence.ServerWeb.PortfolioController do
   use Cadence.ServerWeb, :controller
 
   alias Cadence.Server.Portfolio
+  alias Cadence.Server.PortfolioSettings
   alias Cadence.ServerWeb.Metadata
 
   def index(conn, params) do
+    settings = PortfolioSettings.current()
     projects = Portfolio.list_projects()
     spotlight = select_spotlight(projects, params["project"])
 
     render(conn, :index,
-      page_title: "Cadence",
+      page_title: settings.site_title,
       page_description: "A portfolio of local-first project histories.",
       canonical_url: Metadata.canonical("/"),
       active_nav: :portfolio,
       projects: projects,
-      spotlight: spotlight
+      spotlight: spotlight,
+      settings: settings
     )
   end
 

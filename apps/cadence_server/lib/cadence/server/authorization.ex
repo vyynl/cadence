@@ -46,6 +46,11 @@ defmodule Cadence.Server.Authorization do
   def can_manage?(nil), do: false
   def can_manage?(%Membership{role: role}), do: role in @propose_roles
 
+  @doc "Whether the account is a site-wide Portfolio Studio administrator."
+  @spec site_admin?(term()) :: boolean()
+  def site_admin?(%{site_admin: true}), do: true
+  def site_admin?(_user), do: false
+
   @doc """
   Whether the membership may decide proposals or resolve blocking incidents.
 

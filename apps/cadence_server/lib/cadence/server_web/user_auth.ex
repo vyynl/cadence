@@ -20,6 +20,8 @@ defmodule Cadence.ServerWeb.UserAuth do
   alias Cadence.Server.Accounts.TOTP
   alias Cadence.Server.Accounts.User
   alias Cadence.Server.Accounts.UserSession
+  alias Cadence.Server.Authorization
+  alias Cadence.Server.PortfolioSettings
   alias Cadence.Server.Repo
   alias Cadence.ServerWeb.SessionOptions
 
@@ -299,6 +301,26 @@ defmodule Cadence.ServerWeb.UserAuth do
     end
   end
 
+  def on_mount(:require_site_admin, _params, session, socket) do
+    case load_session_map(session) do
+      {nil, _session, _token} ->
+        {:halt,
+         socket
+         |> put_flash(:error, "You must sign in to access this page.")
+         |> redirect(to: "/sign-in")}
+
+      {user, user_session, token} ->
+        if Authorization.site_admin?(user) do
+          {:cont, finish_mount(socket, user, user_session, token)}
+        else
+          {:halt,
+           socket
+           |> put_flash(:error, "Site administrator access required.")
+           |> redirect(to: "/account")}
+        end
+    end
+  end
+
   ## Helpers
 
   defp load_session_map(session) do
@@ -311,10 +333,14 @@ defmodule Cadence.ServerWeb.UserAuth do
   end
 
   defp finish_mount(socket, user, user_session, token) do
+    socket =
+      socket
+      |> Phoenix.Component.assign(:current_user, user)
+      |> Phoenix.Component.assign(:current_session, user_session)
+      |> assign_portfolio_settings()
+      |> subscribe_to_session(token)
+
     socket
-    |> Phoenix.Component.assign(:current_user, user)
-    |> Phoenix.Component.assign(:current_session, user_session)
-    |> subscribe_to_session(token)
     |> attach_hook(:clear_flash, :handle_event, fn
       "lv:clear-flash", %{"key" => key}, socket ->
         flash_key = if key in ["info", "error"], do: String.to_existing_atom(key), else: :info
@@ -342,6 +368,18 @@ defmodule Cadence.ServerWeb.UserAuth do
   end
 
   defp subscribe_to_session(socket, _token), do: socket
+
+  defp assign_portfolio_settings(socket) do
+    if Map.has_key?(socket.assigns, :portfolio_settings) do
+      socket
+    else
+      settings = PortfolioSettings.current()
+
+      socket
+      |> Phoenix.Component.assign(:portfolio_settings, settings)
+      |> Phoenix.Component.assign(:portfolio_palette_css, PortfolioSettings.theme_css(settings))
+    end
+  end
 
   defp restore_return_to(conn, return_to) when is_binary(return_to) do
     Plug.Conn.put_session(conn, :user_return_to, return_to)

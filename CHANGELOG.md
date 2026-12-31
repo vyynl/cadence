@@ -8,6 +8,17 @@ Notable changes to Cadence. The format follows
 
 ### Added
 
+- Portfolio Studio (admin-only `/account/portfolio`): singleton
+  `portfolio_settings` JSONB row, `users.site_admin` access (first account and
+  the earliest existing account are promoted; demo owner is an admin), four
+  curated palettes plus a validated custom `#rrggbb` RGB picker, palette-driven
+  logo and dynamic `/favicon.svg`/`/favicon.ico`, configurable site title and
+  banner copy, and draggable dashboard block rows with stable IDs that can be
+  linked into shared equal-width/equal-height flow rows. Includes a live
+  preview, save/reset, keyboard controls, reduced-motion behavior, and per-event
+  admin checks. Default settings preserve the existing dashboard; public
+  portfolio node excerpts stay redacted, CSP remains `script-src 'self'`,
+  token pages stay script-free, and no external assets or env vars were added.
 - Complete web UI overhaul: Tailwind CSS 4 + DaisyUI 5 design system, esbuild
   bundles via hex tasks (no Node/npm), responsive shell with desktop nav/user
   menu, project/account tabs, mobile bottom tabs and More drawer, persisted

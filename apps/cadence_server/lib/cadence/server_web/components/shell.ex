@@ -21,6 +21,7 @@ defmodule Cadence.ServerWeb.Components.Shell do
   @doc "Primary header with brand, desktop nav, theme toggle, and user menu."
   attr :current_user, :any, default: nil
   attr :app_scripts, :boolean, default: true
+  attr :site_title, :string, default: "Cadence"
   attr :project, :any, default: nil
   attr :membership, :any, default: nil
   attr :active_tab, :atom, default: nil
@@ -34,7 +35,7 @@ defmodule Cadence.ServerWeb.Components.Shell do
         :project_tabs,
         project_tabs(assigns.project, assigns.membership, assigns.active_tab)
       )
-      |> assign(:account_tabs, account_tabs(assigns.active_account_tab))
+      |> assign(:account_tabs, account_tabs(assigns.active_account_tab, assigns.current_user))
 
     ~H"""
     <header class="site-header app-header sticky top-0 z-40 border-b border-base-300 bg-base-100/95 backdrop-blur">
@@ -44,7 +45,7 @@ defmodule Cadence.ServerWeb.Components.Shell do
           class="flex min-h-11 items-center gap-2 rounded-field px-1 text-lg font-semibold"
         >
           <Brand.logo size={26} class="brand-logo -translate-y-0.5 text-primary" />
-          <span>Cadence</span>
+          <span>{@site_title}</span>
         </a>
 
         <nav class="top-nav ml-auto hidden items-center gap-0.5 lg:flex" aria-label="Main">
@@ -99,13 +100,15 @@ defmodule Cadence.ServerWeb.Components.Shell do
     """
   end
 
-  @doc "Public footer."
+  @doc "Public footer with the owner's site title and the Cadence watermark."
+  attr :site_title, :string, default: "Cadence"
+
   def footer(assigns) do
     ~H"""
     <footer class="border-t border-base-300">
       <div class="page flex flex-wrap items-center justify-between gap-2 py-6 text-xs muted">
-        <p>Cadence · local-first project history, readable in the browser.</p>
-        <p>Read-only public views. Members sign in for reviews and runs.</p>
+        <p>{@site_title} · local-first project history, readable in the browser.</p>
+        <p>Powered by Cadence</p>
       </div>
     </footer>
     """
@@ -236,6 +239,14 @@ defmodule Cadence.ServerWeb.Components.Shell do
           class="w-full"
         />
         <Core.nav_link
+          :if={@current_user && Authorization.site_admin?(@current_user)}
+          path="/account/portfolio"
+          label="Portfolio Studio"
+          icon="settings"
+          active={@active_account_tab == :portfolio}
+          class="w-full"
+        />
+        <Core.nav_link
           :if={@current_user && PasskeysConfig.enabled?()}
           path="/account/security"
           label="Security keys"
@@ -329,6 +340,11 @@ defmodule Cadence.ServerWeb.Components.Shell do
             <Core.icon name="user" class="size-4" /> Account
           </a>
         </li>
+        <li :if={Authorization.site_admin?(@current_user)}>
+          <a href="/account/portfolio">
+            <Core.icon name="settings" class="size-4" /> Portfolio Studio
+          </a>
+        </li>
         <li :if={PasskeysConfig.enabled?()}>
           <a href="/account/security">
             <Core.icon name="key" class="size-4" /> Security keys
@@ -403,10 +419,15 @@ defmodule Cadence.ServerWeb.Components.Shell do
     end
   end
 
-  @doc "Account contextual tabs; security is shown only when passkeys are enabled."
-  def account_tabs(nil), do: nil
+  @doc """
+  Account contextual tabs; Portfolio Studio is shown only to site admins and
+  security keys only when passkeys are enabled.
+  """
+  def account_tabs(active_account_tab, current_user \\ nil)
 
-  def account_tabs(active_account_tab) do
+  def account_tabs(nil, _current_user), do: nil
+
+  def account_tabs(active_account_tab, current_user) do
     active = active_account_tab || :account
 
     tabs = [
@@ -417,6 +438,21 @@ defmodule Cadence.ServerWeb.Components.Shell do
         active: active == :account
       }
     ]
+
+    tabs =
+      if Authorization.site_admin?(current_user) do
+        tabs ++
+          [
+            %{
+              label: "Portfolio",
+              path: "/account/portfolio",
+              icon: "settings",
+              active: active == :portfolio
+            }
+          ]
+      else
+        tabs
+      end
 
     if PasskeysConfig.enabled?() do
       tabs ++

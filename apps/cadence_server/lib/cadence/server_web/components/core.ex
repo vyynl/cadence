@@ -221,6 +221,7 @@ defmodule Cadence.ServerWeb.Components.Core do
   attr :autocomplete, :string, default: nil
   attr :autofocus, :boolean, default: false
   attr :placeholder, :string, default: nil
+  attr :maxlength, :any, default: nil
   attr :hint, :string, default: nil
   attr :error, :string, default: nil
   attr :class, :any, default: nil
@@ -246,6 +247,7 @@ defmodule Cadence.ServerWeb.Components.Core do
         autocomplete={@autocomplete}
         autofocus={@autofocus}
         placeholder={@placeholder}
+        maxlength={@maxlength}
         class={["input input-bordered w-full", @error && "input-error"]}
         aria-invalid={@error && "true"}
         {@rest}

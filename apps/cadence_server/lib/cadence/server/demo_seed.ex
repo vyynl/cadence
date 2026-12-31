@@ -834,6 +834,8 @@ defmodule Cadence.Server.DemoSeed do
   # -- persistence helpers --------------------------------------------------
 
   defp upsert_user!(email) do
+    site_admin? = email == "owner@demo.local"
+
     case Repo.get_by(User, email: email) do
       nil ->
         %{name: name} = Enum.find(@accounts, &(&1.email == email))
@@ -846,7 +848,8 @@ defmodule Cadence.Server.DemoSeed do
             hashed_password: LocalAuth.hash_password(@password),
             totp_secret: SecretBox.encrypt(@demo_totp_secret),
             totp_confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second),
-            totp_last_used_at: nil
+            totp_last_used_at: nil,
+            site_admin: site_admin?
           })
           |> Ash.create(domain: Accounts)
 
@@ -872,7 +875,12 @@ defmodule Cadence.Server.DemoSeed do
           })
           |> Ash.update(domain: Accounts)
 
-        user
+        if user.site_admin != site_admin? do
+          {:ok, updated} = Accounts.set_site_admin(user, site_admin?)
+          updated
+        else
+          user
+        end
     end
   end
 

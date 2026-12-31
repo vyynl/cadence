@@ -120,7 +120,8 @@ defmodule Cadence.Server.Accounts.LocalAuth do
       params = %{
         email: normalize_email(email),
         name: normalize_name(name),
-        hashed_password: hash_password(password)
+        hashed_password: hash_password(password),
+        site_admin: site_admin?(attrs)
       }
 
       User
@@ -188,5 +189,16 @@ defmodule Cadence.Server.Accounts.LocalAuth do
 
   defp get_attr(attrs, key) do
     Map.get(attrs, key) || Map.get(attrs, Atom.to_string(key))
+  end
+
+  # The first account created on a deployment is the site administrator
+  # (spec §7.8); callers may pass `site_admin: false` explicitly for a
+  # non-admin or `true` to grant it.
+  defp site_admin?(attrs) do
+    case get_attr(attrs, :site_admin) do
+      true -> true
+      false -> false
+      _other -> not Accounts.any_users?()
+    end
   end
 end

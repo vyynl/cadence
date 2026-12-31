@@ -149,6 +149,7 @@ defmodule Cadence.ServerWeb.ShellComponentsTest do
       assert html =~ ~s(aria-label="Close menu")
       assert length(Regex.scan(~r/<h1[\s>]/, html)) == 1
       assert html =~ "local-first project history"
+      assert html =~ "Powered by Cadence"
     end
 
     test "signed-in pages show the user menu with Account, Security keys, and Sign out", %{

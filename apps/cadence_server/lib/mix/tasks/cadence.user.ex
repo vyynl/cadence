@@ -47,7 +47,8 @@ defmodule Mix.Tasks.Cadence.User do
           name: :string,
           password: :string,
           reset_password: :boolean,
-          reset_totp: :boolean
+          reset_totp: :boolean,
+          site_admin: :boolean
         ]
       )
 
@@ -76,36 +77,57 @@ defmodule Mix.Tasks.Cadence.User do
 
     case LocalAuth.get_by_email(email) do
       {:ok, %{} = user} ->
-        if opts[:reset_password] do
-          reset_password(user, password)
-        else
-          Mix.raise(
-            "An account already exists for #{email}. " <>
-              "Use --reset-password to change its password, or --reset-totp to reset 2FA."
-          )
+        cond do
+          opts[:reset_password] ->
+            reset_password(user, password)
+
+          opts[:site_admin] == true ->
+            maybe_promote_site_admin(user, true)
+
+          true ->
+            Mix.raise(
+              "An account already exists for #{email}. " <>
+                "Use --reset-password to change its password, or --reset-totp to reset 2FA."
+            )
         end
 
       {:ok, nil} ->
-        create_user(email, opts[:name], password)
+        create_user(email, opts[:name], password, opts[:site_admin])
 
       {:error, error} ->
         Mix.raise("Could not read accounts: #{inspect(error)}")
     end
   end
 
-  defp create_user(email, name, password) do
+  defp create_user(email, name, password, site_admin) do
     alias Cadence.Server.Accounts.LocalAuth
 
-    case LocalAuth.create_user(%{email: email, name: name, password: password}) do
+    attrs = %{email: email, name: name, password: password}
+
+    attrs = if is_boolean(site_admin), do: Map.put(attrs, :site_admin, site_admin), else: attrs
+
+    case LocalAuth.create_user(attrs) do
       {:ok, user} ->
+        admin_note =
+          if user.site_admin,
+            do: "\nThis account is a site administrator (Portfolio Studio).\n",
+            else: ""
+
         Mix.shell().info("""
         Created Cadence account #{user.email}.
-
+        #{admin_note}
         Sign in with the password, then complete TOTP enrollment immediately.
         """)
 
       {:error, error} ->
         Mix.raise("Could not create account: #{inspect(error)}")
+    end
+  end
+
+  defp maybe_promote_site_admin(user, true) do
+    case Cadence.Server.Accounts.set_site_admin(user, true) do
+      {:ok, _updated} -> Mix.shell().info("#{user.email} is now a site administrator.")
+      {:error, error} -> Mix.raise("Could not update site-admin access: #{inspect(error)}")
     end
   end
 

@@ -33,6 +33,7 @@ defmodule Cadence.ServerWeb.Router do
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
     })
 
+    plug(Cadence.ServerWeb.Plugs.LoadPortfolioSettings)
     plug(Cadence.ServerWeb.Plugs.FetchCurrentUser)
   end
 
@@ -53,6 +54,7 @@ defmodule Cadence.ServerWeb.Router do
 
     get("/health", HealthController, :index)
     get("/favicon.ico", FaviconController, :index)
+    get("/favicon.svg", FaviconController, :svg)
   end
 
   # These two POSTs must be matched before `auth_routes/3` installs the
@@ -91,6 +93,11 @@ defmodule Cadence.ServerWeb.Router do
     live_session :account,
       on_mount: [{Cadence.ServerWeb.UserAuth, :require_sudo_mode}] do
       live("/account", AccountLive.Settings, :index)
+    end
+
+    live_session :site_admin,
+      on_mount: [{Cadence.ServerWeb.UserAuth, :require_site_admin}] do
+      live("/account/portfolio", PortfolioStudioLive, :index)
     end
 
     get("/auth/tokens/new", TokenController, :new)

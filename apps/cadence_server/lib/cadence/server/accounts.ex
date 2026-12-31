@@ -10,6 +10,8 @@ defmodule Cadence.Server.Accounts do
 
   use Ash.Domain
 
+  import Ecto.Query
+
   require Ash.Query
 
   resources do
@@ -157,4 +159,42 @@ defmodule Cadence.Server.Accounts do
   end
 
   defp fetch_api_key(_user, _id), do: {:error, :not_found}
+
+  @doc "Whether any user account exists yet (for first-account admin promotion)."
+  @spec any_users?() :: boolean()
+  def any_users? do
+    Cadence.Server.Repo.exists?(from u in Cadence.Server.Accounts.User)
+  end
+
+  @doc """
+  Re-read a user's current site-admin flag from storage.
+
+  LiveView events call this instead of trusting a stale socket assign, so a
+  demoted administrator fails closed immediately.
+  """
+  @spec site_admin_user?(term()) :: boolean()
+  def site_admin_user?(user_id) when is_binary(user_id) do
+    case Ecto.UUID.cast(user_id) do
+      {:ok, id} ->
+        case Cadence.Server.Repo.get(Cadence.Server.Accounts.User, id) do
+          %Cadence.Server.Accounts.User{site_admin: true} -> true
+          _other -> false
+        end
+
+      :error ->
+        false
+    end
+  end
+
+  def site_admin_user?(_user_id), do: false
+
+  @doc "Grant or revoke site-admin access for an account (operator/tests)."
+  @spec set_site_admin(Cadence.Server.Accounts.User.t(), boolean()) ::
+          {:ok, Cadence.Server.Accounts.User.t()} | {:error, term()}
+  def set_site_admin(%Cadence.Server.Accounts.User{} = user, site_admin?)
+      when is_boolean(site_admin?) do
+    user
+    |> Ash.Changeset.for_update(:set_site_admin, %{site_admin: site_admin?})
+    |> Ash.update(domain: __MODULE__)
+  end
 end

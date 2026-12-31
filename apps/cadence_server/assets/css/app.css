@@ -3406,6 +3406,312 @@
     }
   }
 
+  /* Portfolio Studio: block rows share equal width and stretch to the
+     tallest member; rows are ordinary flow grids, never positioned floats. */
+  .portfolio-blocks {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+  }
+
+  .portfolio-block-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    align-items: stretch;
+  }
+
+  @media (min-width: 960px) {
+    .portfolio-block-row[data-block-count="2"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .portfolio-block {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .portfolio-block > * {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .portfolio-studio {
+    max-width: 86rem;
+    margin-inline: auto;
+  }
+
+  .studio-grid {
+    display: grid;
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  @media (min-width: 1100px) {
+    .studio-grid {
+      grid-template-columns: minmax(0, 27rem) minmax(0, 1fr);
+    }
+
+    .studio-preview-panel {
+      position: sticky;
+      top: 5rem;
+    }
+  }
+
+  .studio-preview-panel {
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-200);
+  }
+
+  .studio-preview-chrome {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .studio-favicon-chip {
+    display: inline-block;
+    width: 1.15rem;
+    height: 1.15rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    border-radius: 0.3rem;
+  }
+
+  .studio-preview-stage {
+    padding: 1rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    pointer-events: none;
+  }
+
+  .studio-preview-stage .portfolio-header h1,
+  .studio-preview-stage .portfolio-header .display-xl {
+    font-size: clamp(1.6rem, 1.2rem + 1.2vw, 2.25rem);
+  }
+
+  .studio-palette-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .palette-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    padding: 0.65rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    cursor: pointer;
+  }
+
+  .palette-option:has(input:checked) {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary);
+  }
+
+  .palette-option input[type="radio"] {
+    margin-top: 0.25rem;
+  }
+
+  .palette-swatch {
+    width: 1.1rem;
+    height: 1.1rem;
+    flex: 0 0 auto;
+    margin-top: 0.15rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    border-radius: 999px;
+  }
+
+  .palette-option-label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--color-base-content);
+  }
+
+  .palette-option-desc {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.72rem;
+    line-height: 1.35;
+    color: var(--muted);
+  }
+
+  .custom-rgb-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.7rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+  }
+
+  .custom-rgb-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .custom-rgb-row input[type="color"] {
+    width: 3rem;
+    height: 2.4rem;
+    padding: 0.1rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    cursor: pointer;
+  }
+
+  .rgb-sliders {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .rgb-slider {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) 2.5rem;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .rgb-slider input[type="range"] {
+    width: 100%;
+    accent-color: var(--color-primary);
+  }
+
+  .rgb-slider output {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--color-base-content);
+  }
+
+  .studio-block-row {
+    padding: 0.6rem;
+    border: 1px dashed var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: color-mix(in oklab, var(--color-base-200) 45%, transparent);
+    transition:
+      border-color var(--motion-fast) var(--ease-standard),
+      background-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .studio-block-row.is-dragover {
+    border-color: var(--color-primary);
+    background-color: color-mix(in oklab, var(--color-primary) 8%, var(--color-base-100));
+  }
+
+  .studio-block-row + .studio-block-row {
+    margin-top: 0.6rem;
+  }
+
+  .studio-row-label {
+    margin: 0 0 0.45rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .studio-row-blocks {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+    align-items: stretch;
+  }
+
+  .studio-row-blocks[data-row-count="2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .studio-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    min-height: 5.25rem;
+    padding: 0.65rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--color-base-content) 6%, transparent);
+    cursor: grab;
+    transition:
+      transform var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .studio-block:hover,
+  .studio-block:focus-within {
+    border-color: color-mix(in oklab, var(--color-primary) 40%, var(--color-base-300));
+  }
+
+  .studio-block.is-dragging {
+    opacity: 0.55;
+    cursor: grabbing;
+  }
+
+  .studio-block-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .studio-drag-handle {
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+
+  .studio-block-title {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.25;
+  }
+
+  .studio-block-desc {
+    margin: 0.15rem 0 0;
+    font-size: 0.72rem;
+    line-height: 1.35;
+    color: var(--muted);
+  }
+
+  .studio-block-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: auto;
+  }
+
+  .studio-block-actions .btn {
+    min-height: 2rem;
+    padding-inline: 0.55rem;
+    font-size: 0.72rem;
+  }
+
+  .studio-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .studio-error-summary {
+    margin: 0;
+  }
+
 }
 
 /* Reduced motion: keep functional feedback instant everywhere. Unlayered so it

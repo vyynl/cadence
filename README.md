@@ -58,6 +58,8 @@ for compose/release installs, manual registration, Neovim, and `mix cad.tui`.
 
 - **Portfolio dashboard** — project spotlight with real recent-node charts,
   activity-ordered cards, fuzzy search, and a persisted light/dark theme.
+  Site admins can customize palette, branding, favicon, and block layout from
+  `/account/portfolio`.
 - **Project workspace** — read-only DAG rail, node pane, repository browser,
   rendered README and Markdown files (syntax-highlighted code), and paged
   history.

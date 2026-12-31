@@ -134,7 +134,267 @@ const installSpotlight = () => {
   })
 }
 
+const INSTALLED = Symbol.for("cadence.portfolio.installed")
+
+const clampChannel = (value) => Math.min(255, Math.max(0, Number(value) || 0))
+
+const rgbToHex = (r, g, b) =>
+  `#${[r, g, b]
+    .map((channel) => clampChannel(channel).toString(16).padStart(2, "0"))
+    .join("")}`
+
+const hexToRgb = (hex) => {
+  const match = /^#([0-9a-f]{6})$/i.exec(String(hex || "").trim())
+  if (!match) return null
+  const value = parseInt(match[1], 16)
+  return {
+    r: (value >> 16) & 255,
+    g: (value >> 8) & 255,
+    b: value & 255
+  }
+}
+
+const syncRgbPicker = (picker, source) => {
+  const color = picker.querySelector("[data-rgb-color]")
+  const hexLabel = picker.querySelector("[data-rgb-hex]")
+  const sliders = {
+    r: picker.querySelector('[data-rgb-channel="r"]'),
+    g: picker.querySelector('[data-rgb-channel="g"]'),
+    b: picker.querySelector('[data-rgb-channel="b"]')
+  }
+  if (!color) return
+
+  if (source === color) {
+    const rgb = hexToRgb(color.value)
+    if (!rgb) return
+    for (const channel of ["r", "g", "b"]) {
+      const slider = sliders[channel]
+      if (slider) slider.value = rgb[channel]
+      const output = slider?.parentElement?.querySelector("output")
+      if (output) output.textContent = String(rgb[channel])
+    }
+    if (hexLabel) hexLabel.textContent = color.value.toLowerCase()
+    return
+  }
+
+  const r = clampChannel(sliders.r?.value ?? 0)
+  const g = clampChannel(sliders.g?.value ?? 0)
+  const b = clampChannel(sliders.b?.value ?? 0)
+  const hex = rgbToHex(r, g, b)
+  color.value = hex
+  if (hexLabel) hexLabel.textContent = hex
+  for (const [channel, value] of Object.entries({r, g, b})) {
+    const output = sliders[channel]?.parentElement?.querySelector("output")
+    if (output) output.textContent = String(value)
+  }
+}
+
+const installRgbPickers = () => {
+  if (window[INSTALLED]) return
+  window[INSTALLED] = true
+
+  // Capture phase so the color input is updated before LiveView's form-level
+  // phx-change serializes the fields when an RGB slider moves.
+  document.addEventListener(
+    "input",
+    (event) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      const picker = target.closest("[data-rgb-picker]")
+      if (!picker) return
+      if (target.matches("[data-rgb-color]")) syncRgbPicker(picker, target)
+      else if (target.matches("[data-rgb-channel]")) syncRgbPicker(picker, target)
+    },
+    true
+  )
+}
+
+const studioReducedMotion = () =>
+  window.matchMedia &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+const refreshStudioRows = (root) => {
+  root.querySelectorAll("[data-studio-row]").forEach((row) => {
+    const blocks = row.querySelectorAll("[data-studio-block]")
+    const rowBlocks = row.querySelector("[data-studio-row-blocks]")
+    if (rowBlocks) rowBlocks.dataset.rowCount = String(blocks.length)
+    const label = row.querySelector(".studio-row-label")
+    if (label) {
+      const index = Number(row.dataset.studioRow || 0) + 1
+      const count = blocks.length
+      label.textContent = `Row ${index} · ${count} ${count === 1 ? "block" : "linked blocks"}`
+    }
+  })
+}
+
+// Smooth drag-reorder for Portfolio Studio dashboard blocks. Dropping a block
+// on another block inserts it before/after in that block's row (linking blocks
+// into a shared row); dropping on a row appends to that row. The hook pushes
+// the resulting ordered row groups to the LiveView after the drag finishes.
+export function installStudioBlocks(root, pushEvent) {
+  if (!root) return () => {}
+
+  let dragged = null
+  let moved = false
+
+  const rowsFromDom = () =>
+    [...root.querySelectorAll("[data-studio-row]")]
+      .map((row) =>
+        [...row.querySelectorAll("[data-studio-block]")].map(
+          (block) => block.dataset.studioBlock || block.dataset.blockId
+        )
+      )
+      .filter((row) => row.length > 0)
+
+  const flip = (mutate) => {
+    if (studioReducedMotion()) {
+      mutate()
+      return
+    }
+
+    const blocks = [...root.querySelectorAll("[data-studio-block]")]
+    const before = new Map(blocks.map((block) => [block, block.getBoundingClientRect()]))
+    mutate()
+
+    blocks.forEach((block) => {
+      const first = before.get(block)
+      const last = block.getBoundingClientRect()
+      const dx = first.left - last.left
+      const dy = first.top - last.top
+      if (dx === 0 && dy === 0) return
+
+      block.style.transition = "none"
+      block.style.transform = `translate(${dx}px, ${dy}px)`
+      requestAnimationFrame(() => {
+        block.style.transition = "transform 180ms cubic-bezier(0.16, 1, 0.3, 1)"
+        block.style.transform = ""
+        const clear = () => {
+          block.style.transition = ""
+          block.style.transform = ""
+        }
+        block.addEventListener("transitionend", clear, {once: true})
+        window.setTimeout(clear, 260)
+      })
+    })
+  }
+
+  const clearDragClasses = () => {
+    root
+      .querySelectorAll(".studio-block.is-dragging")
+      .forEach((block) => block.classList.remove("is-dragging"))
+    root
+      .querySelectorAll(".studio-block-row.is-dragover")
+      .forEach((row) => row.classList.remove("is-dragover"))
+  }
+
+  const onDragStart = (event) => {
+    const block = event.target instanceof Element
+      ? event.target.closest("[data-studio-block]")
+      : null
+    if (!block || !root.contains(block)) return
+    dragged = block
+    moved = false
+    block.classList.add("is-dragging")
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move"
+      try {
+        event.dataTransfer.setData("text/plain", block.dataset.studioBlock || "")
+      } catch (_error) {
+        // Some browsers reject custom data during dragstart; the closure still
+        // tracks the dragged element.
+      }
+    }
+  }
+
+  const onDragOver = (event) => {
+    if (!dragged || !(event.target instanceof Element)) return
+    const row = event.target.closest("[data-studio-row]")
+    if (!row || !root.contains(row)) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+
+    root
+      .querySelectorAll(".studio-block-row.is-dragover")
+      .forEach((other) => {
+        if (other !== row) other.classList.remove("is-dragover")
+      })
+    row.classList.add("is-dragover")
+
+    const targetBlock = event.target.closest("[data-studio-block]")
+    let parent
+    let reference
+
+    if (targetBlock && targetBlock !== dragged && root.contains(targetBlock)) {
+      const sameRow = targetBlock.closest("[data-studio-row]") === row
+      const rect = targetBlock.getBoundingClientRect()
+      const before = sameRow
+        ? event.clientX < rect.left + rect.width / 2
+        : event.clientY < rect.top + rect.height / 2
+      parent = targetBlock.parentNode
+      reference = before ? targetBlock : targetBlock.nextSibling
+    } else if (!targetBlock) {
+      parent = row.querySelector("[data-studio-row-blocks]") || row
+      reference = null
+    } else {
+      return
+    }
+
+    if (reference === dragged) reference = dragged.nextSibling
+    if (dragged.parentNode === parent && dragged.nextSibling === reference) return
+
+    flip(() => {
+      parent.insertBefore(dragged, reference)
+      refreshStudioRows(root)
+    })
+    moved = true
+  }
+
+  const onDrop = (event) => {
+    if (!dragged) return
+    event.preventDefault()
+    finishDrag()
+  }
+
+  const onDragEnd = () => {
+    if (!dragged) return
+    finishDrag()
+  }
+
+  let finishing = false
+  const finishDrag = () => {
+    if (!dragged || finishing) return
+    finishing = true
+    const block = dragged
+    dragged = null
+    block.classList.remove("is-dragging")
+    clearDragClasses()
+    refreshStudioRows(root)
+
+    if (moved) {
+      moved = false
+      const rows = rowsFromDom()
+      if (rows.length > 0) pushEvent("reorder_blocks", {rows})
+    }
+    window.setTimeout(() => {
+      finishing = false
+    }, 0)
+  }
+
+  root.addEventListener("dragstart", onDragStart)
+  root.addEventListener("dragover", onDragOver)
+  root.addEventListener("drop", onDrop)
+  root.addEventListener("dragend", onDragEnd)
+
+  return () => {
+    root.removeEventListener("dragstart", onDragStart)
+    root.removeEventListener("dragover", onDragOver)
+    root.removeEventListener("drop", onDrop)
+    root.removeEventListener("dragend", onDragEnd)
+  }
+}
+
 export function installPortfolio() {
+  installRgbPickers()
   installSpotlight()
 
   const grid = document.querySelector("[data-portfolio-grid]")
