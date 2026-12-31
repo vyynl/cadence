@@ -75,6 +75,8 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- The account-menu Sign out control keeps its icon and label inline like the
+  other menu entries.
 - `scripts/cadence-up.sh` accepts projects mounted through a parent directory
   and prints the public page link from the server’s public origin.
 - Daemon helpers report `cadence daemon unreachable at <path>` instead of

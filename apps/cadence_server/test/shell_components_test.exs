@@ -170,6 +170,11 @@ defmodule Cadence.ServerWeb.ShellComponentsTest do
       assert html =~ ~s(action="/sign-out")
       assert html =~ ~s(name="_csrf_token")
       assert html =~ ~s(aria-label="Sign out")
+
+      assert html =~
+               ~s(<button type="submit" class="flex w-full items-center gap-2 text-left" aria-label="Sign out">)
+
+      assert html =~ "<span>Sign out</span>"
     end
 
     test "token pages keep the shell styling with zero scripts and no theme toggle", %{

@@ -351,14 +351,19 @@ defmodule Cadence.ServerWeb.Components.Shell do
           </a>
         </li>
         <li class="mt-1 border-t border-base-200 pt-1">
-          <form action="/sign-out" method="post">
+          <form action="/sign-out" method="post" class="w-full">
             <input
               type="hidden"
               name="_csrf_token"
               value={Plug.CSRFProtection.get_csrf_token()}
             />
-            <button type="submit" class="w-full text-left" aria-label="Sign out">
-              <Core.icon name="log-out" class="size-4" /> Sign out
+            <button
+              type="submit"
+              class="flex w-full items-center gap-2 text-left"
+              aria-label="Sign out"
+            >
+              <Core.icon name="log-out" class="size-4 shrink-0" />
+              <span>Sign out</span>
             </button>
           </form>
         </li>
