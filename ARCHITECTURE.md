@@ -67,8 +67,8 @@ review/run/account pages. The server renders snapshots read-only from its Git
 store and never trusts raw user HTML.
 
 - **Portfolio** — project spotlight with real recent-node charts, activity
-  ordering, fuzzy search, persisted light/dark theme, and View Transition
-  navigation.
+  ordering, fuzzy search, dark-default persisted light/dark theme, and View
+  Transition navigation.
 - **Dashboard Config (Portfolio Studio)** — admin-only `/account/portfolio`
   (site-admin flag on `users`) backed by singleton JSONB `portfolio_settings`:
   curated/custom palette, dynamic logo and favicon, branding copy, profile
@@ -83,9 +83,10 @@ store and never trusts raw user HTML.
   Fenced code blocks are syntax-highlighted server-side with MDEx’s Lumis
   engine using light/dark `light-dark()` styles.
 - **Motion and shell** — shared Phoenix components, Tailwind/DaisyUI design
-  system, accessible theme toggle, responsive mobile tabs/drawer, and
-  pointer-origin page/local-region blooms honoring `prefers-reduced-motion`.
-  Token pages are script-free; CSP keeps `script-src 'self'`.
+  system, dark-default theme with an accessible persisted light/dark toggle,
+  responsive mobile tabs/drawer, and pointer-origin page/local-region blooms
+  honoring `prefers-reduced-motion`. Token pages are script-free and stay on
+  the dark default; CSP keeps `script-src 'self'`.
 - **Review and runs** — project tabs gate Reviews and Runs by membership and
   configuration; proposals expose diffs and approval actions; runs stream
   status and artifacts through the action runner.

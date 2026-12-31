@@ -32,7 +32,7 @@ docker compose -f docker-compose.demo.yml down -v
 ## What to try
 
 - **Portfolio** (`/`) — switch spotlight tabs, filter projects with the top or
-  index search, hover recent-node charts, and toggle light/dark theme.
+  index search, hover recent-node charts, and toggle the dark-default theme.
 - **Dashboard Config** (`/account/portfolio`, signed in as the demo owner) —
   change the palette/branding, upload or link and crop a profile picture, add
   Bio, Stats, Recent activity, or Markdown Note blocks from the block library

@@ -75,6 +75,14 @@ Notable changes to Cadence. The format follows
 
 ### Changed
 
+- The web UI defaults to dark mode, including script-free token pages; an
+  explicit light or dark choice still persists in local storage. README
+  screenshots were refreshed in dark mode, and the Portfolio Studio walkthrough
+  is now a 25 fps animated WebP (`.github/assets/studio-ux.webp`) instead of a
+  low-framerate GIF.
+- The README quick start now opens with a copy-paste Docker Compose stack that
+  pulls the published server image, generates secrets into a volume, migrates
+  the database, bootstraps the first admin, and prints the first-admin password.
 - Portfolio Studio layout editing uses natural whole-box drag and drop:
   dropping onto a block links/reorders it in that row, and dropping into the
   gap drop zones gives it its own row. Dragging near the bottom edge or into
@@ -99,8 +107,9 @@ Notable changes to Cadence. The format follows
   surface remains the root `*.md` files plus `examples/`; env descriptions live
   only in `.env.example` and `.env.daemon.example`. README screenshots refreshed
   with the portfolio dashboard (including the “Powered by Cadence” footer),
-  the new **Dashboard Config** screen, a web UX walkthrough GIF (profile crop,
-  palette switch, block hover preview, Bio add/drag, save/public update), the
+  the new **Dashboard Config** screen, a 25 fps animated WebP walkthrough
+  (profile crop, palette switch, block hover preview, Bio add/drag, save/public
+  update), the
   updated project overview (including highlighted Markdown code). The README
   now focuses on the web UI; the old Neovim sync capture was removed. Demo,
   architecture, deployment, security, and development docs cover Dashboard
@@ -109,6 +118,9 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- The Portfolio Studio live preview now sticks below the full multi-row site
+  header (measured dynamically) and scrolls within the viewport instead of
+  clipping its preview chrome underneath the header.
 - The account-menu Sign out control keeps its icon and label inline like the
   other menu entries.
 - `scripts/cadence-up.sh` accepts projects mounted through a parent directory
