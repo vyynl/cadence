@@ -511,11 +511,12 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
     config = assigns.block.config
     title = blank_or(config["title"], "Note")
     body = config["body"] || ""
+    html = if String.trim(body) == "", do: nil, else: Cadence.ServerWeb.Markdown.to_html(body)
 
     assigns =
       assigns
       |> assign(:title, title)
-      |> assign(:body, body)
+      |> assign(:html, html)
 
     ~H"""
     <section
@@ -524,7 +525,7 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
       data-portfolio-note
     >
       <h2>{@title}</h2>
-      <p :if={@body != ""} class="note-body">{@body}</p>
+      <div :if={@html} class="note-body markdown markdown-body">{raw(@html)}</div>
     </section>
     """
   end

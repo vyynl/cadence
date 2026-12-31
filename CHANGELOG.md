@@ -11,7 +11,8 @@ Notable changes to Cadence. The format follows
 - Portfolio Studio block library: add and remove optional blocks with
   variants — **Bio** (Portrait card, Compact row, Text only), **Automated
   Portfolio stats** (Stat cards, Inline metrics), **Automated Recent activity**
-  (Timeline list, Card grid), and **Note** (Bordered card, Plain text) — up to
+  (Timeline list, Card grid), and **Note** (Bordered card, Plain text; rendered
+  as sanitized Markdown with raw HTML disabled and Lumis code highlighting) — up to
   12 instances with stable generated IDs, per-instance fields, live preview,
   and backward-compatible JSONB settings.
 - Profile pictures: upload PNG/JPEG/WebP (magic-byte validated, 2 MB fixed cap,

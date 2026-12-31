@@ -431,7 +431,11 @@ defmodule Cadence.ServerWeb.PortfolioStudioLive do
                                     placeholder="About"
                                   />
                                 </Core.field>
-                                <Core.field label="Text" for={"block-#{block.id}-body"}>
+                                <Core.field
+                                  label="Text (Markdown supported)"
+                                  for={"block-#{block.id}-body"}
+                                  hint="Supports Markdown headings, links, lists, emphasis, tables, and fenced code blocks. Raw HTML is disabled."
+                                >
                                   <textarea
                                     id={"block-#{block.id}-body"}
                                     name={"blocks[#{block.id}][body]"}

@@ -153,7 +153,10 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
         "id" => "note-1",
         "type" => "note",
         "variant" => "card",
-        "config" => %{"title" => "Contact", "body" => "Email <me@example.com>"}
+        "config" => %{
+          "title" => "Contact",
+          "body" => "**Email** [me](https://example.com)\n\n<script>alert(1)</script>"
+        }
       }
     ]
 
@@ -194,8 +197,10 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
 
     assert html =~ "data-portfolio-note"
     assert html =~ "Contact"
-    assert html =~ "Email &lt;me@example.com&gt;"
-    refute html =~ "Email <me@example.com>"
+    assert html =~ "<strong>Email</strong>"
+    assert html =~ ~s(<a href="https://example.com")
+    assert html =~ ">me</a>"
+    refute html =~ "<script>alert(1)</script>"
     assert html =~ ~s(data-block-count="2")
   end
 

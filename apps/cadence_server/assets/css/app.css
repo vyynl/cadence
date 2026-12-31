@@ -4000,7 +4000,14 @@
     margin: 0.6rem 0 0;
     color: color-mix(in oklab, var(--color-base-content) 82%, transparent);
     line-height: 1.55;
-    white-space: pre-line;
+  }
+
+  .note-body > :first-child {
+    margin-top: 0;
+  }
+
+  .note-body > :last-child {
+    margin-bottom: 0;
   }
 
   .portfolio-note.note-plain {

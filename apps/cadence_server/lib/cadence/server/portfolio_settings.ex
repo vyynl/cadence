@@ -145,7 +145,7 @@ defmodule Cadence.Server.PortfolioSettings do
       label: "Note",
       category: "Text",
       description:
-        "A custom heading and multi-line text block for an about, contact, or footer note.",
+        "A custom heading and Markdown text block for an about, contact, or footer note.",
       core?: false,
       variants: [
         %{id: "card", label: "Bordered card", description: "A framed text card."},
