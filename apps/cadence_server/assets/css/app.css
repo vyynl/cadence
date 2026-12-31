@@ -3708,6 +3708,10 @@
     gap: 0.6rem;
   }
 
+  .studio-form-actions-top {
+    justify-content: flex-end;
+  }
+
   .studio-error-summary {
     margin: 0;
   }

@@ -88,9 +88,16 @@ defmodule Cadence.ServerWeb.PortfolioStudioLive do
           phx-change="settings_changed"
           phx-submit="save"
         >
+          <div class="studio-form-actions studio-form-actions-top">
+            <Core.button type="submit" variant={:primary} phx-disable-with="Saving…">
+              Save changes
+            </Core.button>
+          </div>
+
           <Core.section_card title="Branding" class="studio-card">
             <p class="muted text-sm">
-              The site title appears in the header, footer, browser tab, and favicon label.
+              The site title appears in the public browser tab, header, footer, and favicon label.
+              Use Banner title for the large heading on the portfolio page.
             </p>
             <Core.input
               label="Site title"
@@ -98,7 +105,7 @@ defmodule Cadence.ServerWeb.PortfolioStudioLive do
               id="settings-site-title"
               value={@form_values["site_title"]}
               error={@errors[:site_title]}
-              hint="Shown in the header and footer (default Cadence)."
+              hint="Public browser-tab title, header wordmark, footer, and favicon label (default Cadence)."
               maxlength="80"
               required
             />

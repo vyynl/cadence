@@ -58,6 +58,9 @@ Notable changes to Cadence. The format follows
 
 ### Changed
 
+- Portfolio Studio shows **Save changes** at both the top and bottom of the
+  editor and clarifies that **Site title** controls the public browser-tab
+  title while **Banner title** controls the large page heading.
 - Web typography uses one UI sans; Cascadia Mono is reserved for Markdown code
   and direct views of non-Markdown repository files. Clicked Markdown files are
   rendered prose, not source.

@@ -82,6 +82,14 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
     assert html =~ ~s(data-rgb-channel="b")
     assert html =~ "Save changes"
     assert html =~ "Reset to defaults"
+    assert length(Regex.scan(~r/Save changes/, html)) >= 2
+
+    {first_save, _} = :binary.match(html, "Save changes")
+    {first_field, _} = :binary.match(html, ~s(id="settings-site-title"))
+    {last_field, _} = :binary.match(html, ~s(id="studio-block-layout"))
+    {last_save, _} = html |> :binary.matches("Save changes") |> List.last()
+    assert first_save < first_field
+    assert last_save > last_field
     assert html =~ ~s(phx-click="link_row")
     assert html =~ "Link with row above"
 
