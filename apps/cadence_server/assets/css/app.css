@@ -1598,7 +1598,7 @@
     flex-direction: column;
     gap: 0.5rem;
     height: 100%;
-    padding: 0.9rem 0.95rem 0.75rem;
+    padding: 0.85rem 0.95rem;
   }
 
   .spotlight-chart-head {

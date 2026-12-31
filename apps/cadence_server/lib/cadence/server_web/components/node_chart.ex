@@ -32,7 +32,7 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
       width: 640,
       height: 128,
       padding: 28,
-      center_y: 92,
+      center_y: 64,
       max_wave: 30,
       lane_step_cap: 30.0,
       hit_radius: 16,
@@ -109,7 +109,7 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
             <foreignObject
               class="node-chart-tooltip"
               x={node.tooltip_x}
-              y="0"
+              y={node.tooltip_y}
               width={@chart.tooltip_width}
               height={@chart.tooltip_height}
               aria-hidden="true"
@@ -167,6 +167,7 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
         |> Map.put(:y, y)
         |> Map.put(:flag, primary_flag(node.flags || []))
         |> Map.put(:tooltip_x, tooltip_x(x, dims.width, dims.tooltip_width))
+        |> Map.put(:tooltip_y, tooltip_y(y, dims))
       end)
 
     by_id = Map.new(positioned, &{&1.id, &1})
@@ -222,6 +223,27 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
     |> max(2.0)
     |> min(width - tooltip_width - 2.0)
     |> Float.round(1)
+  end
+
+  # Keep hover cards clear of their node: above when there is room, otherwise
+  # below. This lets the node lanes themselves sit centered in the chart.
+  defp tooltip_y(node_y, dims) do
+    above = node_y - dims.tooltip_height - 8
+    below = node_y + 14
+
+    cond do
+      above >= 0 ->
+        Float.round(above, 1)
+
+      below + dims.tooltip_height <= dims.height ->
+        Float.round(below, 1)
+
+      true ->
+        Float.round(
+          min(max(above, 0.0), max(dims.height - dims.tooltip_height, 0.0)),
+          1
+        )
+    end
   end
 
   defp edge_path(parent, child, nodes, dims, edge_index) do
