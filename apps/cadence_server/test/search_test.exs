@@ -67,6 +67,43 @@ defmodule Cadence.Server.SearchTest do
       assert file.node_id == node.id
     end
 
+    test "single-character queries return no results" do
+      project = project(Ecto.UUID.generate(), %{name: "Cadence Demo", slug: "cadence-demo"})
+
+      node_with_snapshot(
+        project,
+        %{"README.md" => "# Demo\n"},
+        %{message: "Add greeting helper", flags: [:functioning], created_at: @t0}
+      )
+
+      for query <- ["a", "e", "_", "🦄"] do
+        assert Search.suggest(query).groups == []
+      end
+    end
+
+    test "a query matches only nodes whose messages actually contain the term" do
+      demo = project(Ecto.UUID.generate(), %{name: "Cadence Demo", slug: "cadence-demo"})
+      meld = project(Ecto.UUID.generate(), %{name: "Meld Review", slug: "meld-review"})
+
+      greeting =
+        node_with_snapshot(
+          demo,
+          %{"README.md" => "# Demo\n"},
+          %{message: "Add greeting helper", flags: [:functioning], created_at: @t0}
+        )
+
+      node_with_snapshot(
+        meld,
+        %{"README.md" => "# Meld\n"},
+        %{message: "Guard the session watcher", flags: [:functioning], created_at: @t0}
+      )
+
+      result = Search.suggest("greet")
+      nodes = group(result, "nodes").items
+      assert Enum.any?(nodes, &(&1.id == greeting.id))
+      refute Enum.any?(nodes, &(&1.message == "Guard the session watcher"))
+    end
+
     test "matches file contents and returns a readable snippet" do
       project = project(Ecto.UUID.generate(), %{name: "Docs", slug: "docs"})
 

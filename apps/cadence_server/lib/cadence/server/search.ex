@@ -96,19 +96,29 @@ defmodule Cadence.Server.Search do
     limit = normalize_limit(opts[:limit])
     entries = Portfolio.list_projects()
 
-    if terms == [] and is_nil(lang_filter) do
-      recent_groups(entries, limit)
-    else
-      groups =
-        [
-          project_group(entries, terms, limit),
-          node_group(entries, raw, terms, limit),
-          content_group(entries, terms, lang_filter, limit),
-          language_group(entries, terms, lang_filter, limit)
-        ]
-        |> Enum.reject(&is_nil/1)
+    # A language filter may stand alone; otherwise every term must be at least
+    # two characters so single-letter queries cannot flood every field via a
+    # substring match.
+    terms = if lang_filter, do: Enum.reject(terms, &(String.length(&1) < 2)), else: terms
 
-      %{query: raw, terms: terms, lang_filter: lang_filter, groups: groups}
+    cond do
+      raw == "" ->
+        recent_groups(entries, limit)
+
+      is_nil(lang_filter) and (terms == [] or Enum.any?(terms, &(String.length(&1) < 2))) ->
+        %{query: raw, terms: terms, lang_filter: nil, groups: []}
+
+      true ->
+        groups =
+          [
+            project_group(entries, terms, limit),
+            node_group(entries, raw, terms, limit),
+            content_group(entries, terms, lang_filter, limit),
+            language_group(entries, terms, lang_filter, limit)
+          ]
+          |> Enum.reject(&is_nil/1)
+
+        %{query: raw, terms: terms, lang_filter: lang_filter, groups: groups}
     end
   end
 
@@ -145,31 +155,68 @@ defmodule Cadence.Server.Search do
 
   @doc false
   def fuzzy_score(term, text) when is_binary(term) and is_binary(text) do
+    match_score(term, text)
+  end
+
+  # A precise, case-insensitive matcher. Substring matches score high; otherwise
+  # a typo-tolerant match is allowed only within a single word (so "greet" can
+  # match "greeter" but never "guard the session watcher").
+  defp match_score(term, text) do
     term = term |> String.trim() |> String.downcase()
-    text = String.downcase(text)
+    text = String.downcase(to_string(text || ""))
 
     cond do
       term == "" ->
-        0
-
-      String.length(text) > 20_000 ->
-        substring_score(term, text)
+        nil
 
       true ->
         case :binary.match(text, term) do
           {index, length} ->
-            1000 - min(index, 200) * 2 + boundary_bonus(text, index) + min(length, 24) * 4
+            1000 - min(index, 200) * 2 + prefix_bonus(index) + boundary_bonus(text, index) +
+              min(length, 24) * 4
 
           :nomatch ->
-            subsequence_score(String.graphemes(term), String.graphemes(text))
+            word_subsequence_score(term, text)
         end
     end
   end
 
-  defp substring_score(term, text) do
-    case :binary.match(text, term) do
-      {index, length} -> 1000 - min(index, 200) * 2 + min(length, 24) * 4
-      :nomatch -> nil
+  defp prefix_bonus(0), do: 140
+  defp prefix_bonus(_index), do: 0
+
+  defp word_subsequence_score(term, text) do
+    if String.length(term) < 3 do
+      nil
+    else
+      term_chars = String.graphemes(term)
+
+      text
+      |> String.split(~r/[^a-z0-9]+/)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.map(fn word ->
+        cond do
+          String.length(word) < String.length(term) ->
+            nil
+
+          String.length(word) - String.length(term) > 4 ->
+            nil
+
+          true ->
+            case subsequence_score(term_chars, String.graphemes(word)) do
+              nil ->
+                nil
+
+              _score ->
+                gap = String.length(word) - String.length(term)
+                400 - gap * 30 + if(String.starts_with?(word, term), do: 80, else: 0)
+            end
+        end
+      end)
+      |> Enum.reject(&is_nil/1)
+      |> case do
+        [] -> nil
+        scores -> Enum.max(scores)
+      end
     end
   end
 
@@ -316,8 +363,15 @@ defmodule Cadence.Server.Search do
         flags = node.flags || []
         pin = if node.pinned, do: "pinned", else: ""
         flag_text = Enum.map_join(flags, " ", &Atom.to_string/1)
-        search_text = "#{message} #{project.name} #{project.slug} #{flag_text} #{pin}"
-        score = rank_terms(terms, [{search_text, 1.0}, {message, 2.5}])
+
+        score =
+          rank_terms(terms, [
+            {message, 3.0},
+            {project.name, 1.0},
+            {project.slug, 1.0},
+            {flag_text, 0.5},
+            {pin, 0.3}
+          ])
 
         if score do
           {score, node_item(node, project, message)}
@@ -416,7 +470,7 @@ defmodule Cadence.Server.Search do
     language_match? =
       doc.language_slug != nil and
         Enum.any?(terms, fn term ->
-          term == doc.language_slug or String.downcase(doc.language || "") == term
+          term == doc.language_slug or match_score(term, doc.language || "") != nil
         end)
 
     term_match? =
