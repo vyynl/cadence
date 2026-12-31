@@ -98,26 +98,55 @@ defmodule Cadence.Shared.LLM.CommitMessage do
   end
 
   defp render_change(%{path: path, status: :added, new_content: content}, max_bytes) do
-    ["A #{path}", truncate(content, max_bytes)] |> Enum.join("\n")
+    ["A #{path}", render_content(content, max_bytes)] |> Enum.join("\n")
   end
 
   defp render_change(%{path: path, status: :modified, new_content: content}, max_bytes) do
-    ["M #{path}", truncate(content, max_bytes)] |> Enum.join("\n")
+    ["M #{path}", render_content(content, max_bytes)] |> Enum.join("\n")
   end
 
   defp render_change(%{path: path, status: :deleted}, _max_bytes) do
     "D #{path}"
   end
 
+  # The prompt is JSON-encoded for the LLM API, so raw non-UTF-8 bytes (a PNG,
+  # a compiled artifact, ...) would crash the request encoder. NUL bytes are
+  # also treated as binary even when the bytes happen to be valid UTF-8.
+  defp render_content(content, max_bytes) when is_binary(content) do
+    if String.valid?(content) and :binary.match(content, <<0>>) == :nomatch do
+      truncate(content, max_bytes)
+    else
+      "(binary file, #{byte_size(content)} bytes)"
+    end
+  end
+
+  defp render_content(content, _max_bytes), do: content
+
   defp truncate(content, max_bytes) when is_binary(content) and is_integer(max_bytes) do
     if byte_size(content) > max_bytes do
-      binary_part(content, 0, max_bytes) <> "\n... (truncated)"
+      valid_utf8_prefix(content, max_bytes) <> "\n... (truncated)"
     else
       content
     end
   end
 
   defp truncate(content, _max_bytes), do: content
+
+  # `content` is valid UTF-8; a byte cut can leave an incomplete trailing
+  # codepoint, so drop trailing bytes until the prefix is valid again.
+  defp valid_utf8_prefix(content, max_bytes) do
+    content
+    |> binary_part(0, max_bytes)
+    |> trim_incomplete_utf8()
+  end
+
+  defp trim_incomplete_utf8(binary) do
+    if byte_size(binary) == 0 or String.valid?(binary) do
+      binary
+    else
+      trim_incomplete_utf8(binary_part(binary, 0, byte_size(binary) - 1))
+    end
+  end
 
   defp extract_field(lines, prefix) do
     case Enum.find(lines, &String.starts_with?(&1, prefix)) do

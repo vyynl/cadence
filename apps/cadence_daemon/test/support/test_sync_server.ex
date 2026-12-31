@@ -22,6 +22,8 @@ defmodule Cadence.Daemon.TestSyncServer do
         present: MapSet.new(),
         exists_calls: 0,
         push_calls: 0,
+        push_batches: [],
+        push_sizes: [],
         reject_empty_push: false
       }
     end)
@@ -92,6 +94,12 @@ defmodule Cadence.Daemon.TestSyncServer do
 
   @doc "Number of `/sync/nodes` requests received."
   def push_calls(server), do: Agent.get(server, & &1.push_calls)
+
+  @doc "Node IDs included in each `/sync/nodes` request, in arrival order."
+  def push_batches(server), do: Agent.get(server, & &1.push_batches)
+
+  @doc "Encoded JSON byte sizes of each `/sync/nodes` request."
+  def push_sizes(server), do: Agent.get(server, & &1.push_sizes)
 
   @doc """
   Makes the next push with any empty `git_objects` list fail with 422.
@@ -204,7 +212,17 @@ defmodule Cadence.Daemon.TestSyncServer do
 
   defp route(server, %{method: "POST", request_path: "/sync/nodes"} = conn) do
     nodes = conn.body_params["nodes"] || []
-    Agent.update(server, &%{&1 | push_calls: &1.push_calls + 1})
+    ids = Enum.map(nodes, & &1["local_id"])
+    size = byte_size(Jason.encode!(%{"nodes" => nodes}))
+
+    Agent.update(server, fn state ->
+      %{
+        state
+        | push_calls: state.push_calls + 1,
+          push_batches: state.push_batches ++ [ids],
+          push_sizes: state.push_sizes ++ [size]
+      }
+    end)
 
     case take_push_failure(server) do
       {status, body} ->

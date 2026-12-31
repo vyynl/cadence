@@ -143,6 +143,24 @@ defmodule Cadence.Daemon.Env do
   end
 
   @doc """
+  Maximum encoded JSON bytes sent in one `/sync/nodes` request.
+
+  A non-positive or non-integer value falls back to the 32 MiB default so a
+  typo cannot disable sync; a single node larger than the budget is still sent
+  alone. Keep this below the server's `CAD_SYNC_MAX_BODY_BYTES` and any
+  reverse-proxy request cap.
+  """
+  @spec sync_push_max_bytes() :: pos_integer()
+  def sync_push_max_bytes do
+    default = 32 * 1024 * 1024
+
+    case Application.get_env(:cadence_daemon, :sync_push_max_bytes, default) do
+      limit when is_integer(limit) and limit > 0 -> limit
+      _ -> default
+    end
+  end
+
+  @doc """
   Maximum SHAs sent in one existence-handshake request.
 
   The daemon splits a batch's unique SHAs into chunks of this size and asks the

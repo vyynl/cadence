@@ -28,7 +28,7 @@ defmodule Cadence.Daemon.Sync do
   alias Cadence.Shared.Sync.{NodeCodec, PushPreferences}
 
   @permanent_statuses [400, 409, 422]
-  @config_statuses [401, 403, 404]
+  @config_statuses [401, 403, 404, 413]
   @permanent_backoff_ms 86_400_000
   @config_backoff_ms 300_000
   @max_transient_backoff_ms 3_600_000
@@ -414,7 +414,9 @@ defmodule Cadence.Daemon.Sync do
     end
   end
 
-  defp do_push_pending(project_id) do
+  defp do_push_pending(project_id), do: do_push_pending(project_id, MapSet.new())
+
+  defp do_push_pending(project_id, known_present) do
     batch = SyncLedger.pushable(project_id, nil, Env.sync_push_limit())
 
     case batch do
@@ -422,15 +424,33 @@ defmodule Cadence.Daemon.Sync do
         :ok
 
       nodes ->
-        case push_batch(project_id, nodes) do
-          {:ok, 0} -> fail_batch(project_id, nodes, :no_progress)
-          {:ok, _pushed} -> do_push_pending(project_id)
-          {:error, reason} -> handle_push_error(project_id, nodes, reason)
+        case select_clump(project_id, nodes, known_present) do
+          {:ok, entries} ->
+            push_clump(project_id, entries, known_present)
+
+          {:error, reason} ->
+            handle_push_error(project_id, nodes, reason, known_present)
         end
     end
   end
 
-  defp handle_push_error(project_id, nodes, reason) do
+  defp push_clump(project_id, entries, known_present) do
+    nodes = Enum.map(entries, & &1.node)
+    clump_shas = entries |> Enum.flat_map(& &1.shas) |> MapSet.new()
+
+    case push_batch(project_id, entries) do
+      {:ok, 0} ->
+        fail_batch(project_id, nodes, :no_progress)
+
+      {:ok, _pushed} ->
+        do_push_pending(project_id, MapSet.union(known_present, clump_shas))
+
+      {:error, reason} ->
+        handle_push_error(project_id, nodes, reason, known_present)
+    end
+  end
+
+  defp handle_push_error(project_id, nodes, reason, known_present) do
     case failed_node(nodes, reason) do
       nil ->
         fail_batch(project_id, nodes, reason)
@@ -442,7 +462,7 @@ defmodule Cadence.Daemon.Sync do
               "sync isolated node #{node.id} for project #{project_id}: #{inspect(reason)}"
             )
 
-            do_push_pending(project_id)
+            do_push_pending(project_id, known_present)
 
           {:error, error} ->
             {:error, error}
@@ -460,18 +480,70 @@ defmodule Cadence.Daemon.Sync do
 
   defp failed_node(_nodes, _reason), do: nil
 
-  defp push_batch(project_id, nodes) do
-    with {:ok, git} <- NodeStore.open(project_id),
-         {:ok, entries} <- load_node_objects(git, nodes) do
-      present = present_objects(project_id, entries)
-      push_encoded(nodes, entries, present, MapSet.size(present) > 0)
+  # Picks a parents-first prefix of `nodes` whose encoded entries fit under
+  # `CAD_SYNC_PUSH_MAX_BYTES`. Objects known to be present (from the server or
+  # an earlier clump in this pass) and objects already included for an earlier
+  # node in the clump are omitted, so shared snapshot blobs are sent once. A
+  # single node over budget is still sent alone.
+  defp select_clump(project_id, nodes, known_present) do
+    with {:ok, git} <- NodeStore.open(project_id) do
+      max_bytes = Env.sync_push_max_bytes()
+      collect_clump(git, nodes, project_id, known_present, max_bytes, [], 0)
     end
+  end
+
+  defp collect_clump(_git, [], _project_id, _sent, _max_bytes, entries, _bytes) do
+    {:ok, Enum.reverse(entries)}
+  end
+
+  defp collect_clump(git, [node | rest], project_id, sent, max_bytes, entries, bytes) do
+    case GitStore.objects_from(git, node.git_commit_sha) do
+      {:ok, objects} ->
+        objects = Enum.reject(objects, &MapSet.member?(sent, &1.sha))
+        entry = %{node: node, objects: objects, shas: Enum.map(objects, & &1.sha)}
+        size = encoded_entry_bytes(node, objects)
+
+        cond do
+          entries == [] and size > max_bytes ->
+            Logger.warning(
+              "sync node #{node.id} for project #{project_id} exceeds the " <>
+                "#{max_bytes}-byte push budget; sending it alone"
+            )
+
+            {:ok, [entry]}
+
+          entries != [] and bytes + size > max_bytes ->
+            {:ok, Enum.reverse(entries)}
+
+          true ->
+            sent = Enum.reduce(objects, sent, &MapSet.put(&2, &1.sha))
+            collect_clump(git, rest, project_id, sent, max_bytes, [entry | entries], bytes + size)
+        end
+
+      {:error, reason} ->
+        {:error, {:objects, node.id, reason}}
+    end
+  end
+
+  defp encoded_entry_bytes(node, objects) do
+    metadata = NodeCodec.encode_node(node, []) |> Map.drop(["id", "git_objects", "created_by"])
+    base = byte_size(Jason.encode!(metadata)) + 128
+
+    Enum.reduce(objects, base, fn %{data: data}, acc ->
+      acc + 4 * div(byte_size(data) + 2, 3) + 96
+    end)
+  end
+
+  defp push_batch(project_id, entries) do
+    present = present_objects(project_id, entries)
+    nodes = Enum.map(entries, & &1.node)
+    push_encoded(nodes, entries, present, MapSet.size(present) > 0)
   end
 
   # Anything the server already holds is omitted from `git_objects`; metadata is
   # always sent (spec §10.2). A 422 on a filtered push means the answer raced or
-  # was stale: retry once with every object so the normal node error, if any,
-  # still surfaces.
+  # was stale: retry once with every object the clump contributes, so the normal
+  # node error, if any, still surfaces without exceeding the byte budget.
   defp push_encoded(nodes, entries, present, filtered?) do
     case SyncClient.push(encode_push_nodes(entries, present)) do
       {:ok, %{mappings: mappings}} ->
@@ -485,23 +557,6 @@ defmodule Cadence.Daemon.Sync do
 
       {:error, reason} ->
         {:error, reason}
-    end
-  end
-
-  defp load_node_objects(git, nodes) do
-    nodes
-    |> Enum.reduce_while({:ok, []}, fn node, {:ok, acc} ->
-      case GitStore.objects_from(git, node.git_commit_sha) do
-        {:ok, objects} ->
-          {:cont, {:ok, [%{node: node, objects: objects} | acc]}}
-
-        {:error, reason} ->
-          {:halt, {:error, {:objects, node.id, reason}}}
-      end
-    end)
-    |> case do
-      {:ok, entries} -> {:ok, Enum.reverse(entries)}
-      {:error, reason} -> {:error, reason}
     end
   end
 
@@ -587,6 +642,8 @@ defmodule Cadence.Daemon.Sync do
   defp mapping_id(_mapping), do: []
 
   defp fail_batch(project_id, nodes, reason) do
+    maybe_log_body_limit(project_id, reason)
+
     if reason in [:no_location, :not_configured] do
       {:error, reason}
     else
@@ -600,6 +657,15 @@ defmodule Cadence.Daemon.Sync do
       end
     end
   end
+
+  defp maybe_log_body_limit(project_id, {:http, 413, _body}) do
+    Logger.warning(
+      "sync push for project #{project_id} was rejected as too large; " <>
+        "lower CAD_SYNC_PUSH_MAX_BYTES or raise the server's CAD_SYNC_MAX_BODY_BYTES"
+    )
+  end
+
+  defp maybe_log_body_limit(_project_id, _reason), do: :ok
 
   defp mark_nodes_failed(nodes, reason) do
     Enum.reduce_while(nodes, :ok, fn node, :ok ->

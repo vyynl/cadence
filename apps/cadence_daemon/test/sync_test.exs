@@ -278,6 +278,124 @@ defmodule Cadence.Daemon.SyncTest do
     end
   end
 
+  describe "byte-bounded push batches" do
+    test "splits parents-first batches to stay under the budget", %{
+      project: project,
+      work_dir: work_dir,
+      git_dir: git_dir,
+      server: server
+    } do
+      Application.put_env(:cadence_daemon, :sync_push_max_bytes, 6_000)
+      queue = start_queue(project, work_dir, git_dir)
+
+      {:ok, first} = commit_content(queue, work_dir, "first", String.duplicate("a", 2048))
+      {:ok, second} = commit_content(queue, work_dir, "second", String.duplicate("b", 2048))
+      {:ok, third} = commit_content(queue, work_dir, "third", String.duplicate("c", 2048))
+
+      Enum.each([first, second, third], fn node ->
+        assert eventually(fn -> pending?(project.id, node.id) end)
+      end)
+
+      configure_sync()
+      assert :ok = Sync.ensure_project(project.id)
+      assert :ok = Sync.push_pending(project.id)
+
+      assert SyncLedger.pending(project.id) == []
+      assert TestSyncServer.push_batches(server) == [[first.id], [second.id], [third.id]]
+      assert Enum.all?(TestSyncServer.push_sizes(server), &(&1 <= 6_000))
+
+      assert Enum.sort(Enum.map(TestSyncServer.nodes(server), & &1["id"])) ==
+               Enum.sort([first.id, second.id, third.id])
+    end
+
+    test "sends shared objects once across clumps in a pass", %{
+      project: project,
+      work_dir: work_dir,
+      git_dir: git_dir,
+      server: server
+    } do
+      Application.put_env(:cadence_daemon, :sync_push_max_bytes, 12_000)
+      shared = String.duplicate("s", 2048)
+      File.write!(Path.join(work_dir, "shared.txt"), shared)
+      queue = start_queue(project, work_dir, git_dir)
+
+      {:ok, first} = commit_content(queue, work_dir, "first", String.duplicate("a", 3000))
+      {:ok, second} = commit_content(queue, work_dir, "second", String.duplicate("b", 3000))
+      {:ok, third} = commit_content(queue, work_dir, "third", String.duplicate("c", 3000))
+
+      Enum.each([first, second, third], fn node ->
+        assert eventually(fn -> pending?(project.id, node.id) end)
+      end)
+
+      configure_sync()
+      assert :ok = Sync.ensure_project(project.id)
+      assert :ok = Sync.push_pending(project.id)
+
+      assert SyncLedger.pending(project.id) == []
+      assert length(TestSyncServer.push_batches(server)) >= 2
+
+      git = GitStore.open(git_dir, bare: true)
+      {:ok, objects} = GitStore.objects_from(git, first.git_commit_sha)
+
+      shared_sha =
+        Enum.find_value(objects, fn object ->
+          if object.type == :blob and object.data == shared, do: object.sha
+        end)
+
+      assert is_binary(shared_sha)
+
+      wires = TestSyncServer.nodes(server)
+      assert length(wires) == 3
+
+      occurrences =
+        Enum.count(wires, fn wire ->
+          Enum.any?(wire["git_objects"], &(&1["sha"] == shared_sha))
+        end)
+
+      assert occurrences == 1
+    end
+
+    test "sends a single node larger than the budget alone", %{
+      project: project,
+      work_dir: work_dir,
+      git_dir: git_dir,
+      server: server
+    } do
+      Application.put_env(:cadence_daemon, :sync_push_max_bytes, 100)
+      queue = start_queue(project, work_dir, git_dir)
+      {:ok, node} = commit(queue, work_dir, "oversized budget")
+      assert eventually(fn -> pending?(project.id, node.id) end)
+
+      configure_sync()
+      assert :ok = Sync.ensure_project(project.id)
+      assert :ok = Sync.push_pending(project.id)
+
+      assert SyncLedger.pending(project.id) == []
+      assert TestSyncServer.push_batches(server) == [[node.id]]
+    end
+
+    test "a 413 uses the short configuration backoff", %{
+      project: project,
+      work_dir: work_dir,
+      git_dir: git_dir,
+      server: server
+    } do
+      queue = start_queue(project, work_dir, git_dir)
+      {:ok, node} = commit(queue, work_dir, "too large")
+      assert eventually(fn -> pending?(project.id, node.id) end)
+
+      configure_sync()
+      assert :ok = Sync.ensure_project(project.id)
+      TestSyncServer.fail_next_push(server, 413, %{"error" => "request entity too large"})
+
+      assert {:error, {:http, 413, _body}} = Sync.push_pending(project.id)
+
+      pending = Repo.get!(SyncPending, node.id)
+      assert pending.attempts == 1
+      assert DateTime.diff(pending.next_attempt_at, DateTime.utc_now()) <= 310
+    end
+  end
+
   test "pull imports a remote DAG into a clean local store", %{
     project: project,
     git_dir: git_dir,
@@ -887,7 +1005,8 @@ defmodule Cadence.Daemon.SyncTest do
         :sync_req_options,
         :sync_request_timeout_ms,
         :sync_channel_enabled,
-        :sync_exists_limit
+        :sync_exists_limit,
+        :sync_push_max_bytes
       ],
       &Application.delete_env(:cadence_daemon, &1)
     )
@@ -901,6 +1020,11 @@ defmodule Cadence.Daemon.SyncTest do
 
   defp commit(queue, work_dir, message) do
     File.write!(Path.join(work_dir, "a.txt"), "#{message}\n")
+    CommitQueue.commit(queue, message)
+  end
+
+  defp commit_content(queue, work_dir, message, content) do
+    File.write!(Path.join(work_dir, "a.txt"), content)
     CommitQueue.commit(queue, message)
   end
 

@@ -12,6 +12,7 @@ defmodule Cadence.Daemon.EnvTest do
     assert Env.sync_retry_backoff_ms() == 30_000
     assert Env.sync_max_attempts() == 10
     assert Env.sync_push_limit() == 100
+    assert Env.sync_push_max_bytes() == 33_554_432
     assert Env.sync_req_options() == []
     assert Env.server_url() == nil
     assert Env.sync_socket_url() == nil
@@ -68,6 +69,18 @@ defmodule Cadence.Daemon.EnvTest do
              cacertfile: "/etc/corp-ca.pem",
              verify: :verify_none
            ]
+  end
+
+  test "a non-positive push byte budget falls back to the default" do
+    on_exit(fn -> Application.delete_env(:cadence_daemon, :sync_push_max_bytes) end)
+
+    for value <- [0, -1, :nope] do
+      Application.put_env(:cadence_daemon, :sync_push_max_bytes, value)
+      assert Env.sync_push_max_bytes() == 33_554_432
+    end
+
+    Application.put_env(:cadence_daemon, :sync_push_max_bytes, 1_024)
+    assert Env.sync_push_max_bytes() == 1_024
   end
 
   test "doc automation defaults match the env contract" do

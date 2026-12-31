@@ -96,5 +96,31 @@ defmodule Cadence.Shared.LLM.CommitMessageTest do
       assert text =~ "abcd"
       assert text =~ "truncated"
     end
+
+    test "marks binary files instead of inlining non-UTF-8 bytes" do
+      png = <<0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0>>
+
+      changes = [
+        %{path: "a.ex", status: :added, old_content: nil, new_content: "new"},
+        %{path: "logo.png", status: :modified, old_content: png, new_content: png}
+      ]
+
+      text = CommitMessage.diff_to_text(changes)
+
+      assert text =~ "M logo.png\n(binary file, 9 bytes)"
+      refute text =~ <<0x89>>
+      assert String.valid?(text)
+      assert is_binary(Jason.encode!(CommitMessage.build_prompt(text)))
+    end
+
+    test "truncation keeps multibyte UTF-8 valid" do
+      content = String.duplicate("é", 4)
+      changes = [%{path: "a.txt", status: :added, old_content: nil, new_content: content}]
+
+      text = CommitMessage.diff_to_text(changes, 5)
+
+      assert String.valid?(text)
+      assert text =~ String.duplicate("é", 2) <> "\n... (truncated)"
+    end
   end
 end

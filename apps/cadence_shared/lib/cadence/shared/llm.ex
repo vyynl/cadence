@@ -50,11 +50,14 @@ defmodule Cadence.Shared.LLM do
   """
   @spec complete(String.t()) :: {:ok, String.t()} | {:error, term()}
   def complete(prompt) when is_binary(prompt) do
-    case api_key() do
-      key when key in [nil, ""] ->
+    cond do
+      not String.valid?(prompt) ->
+        {:error, :invalid_prompt}
+
+      api_key() in [nil, ""] ->
         {:error, :not_configured}
 
-      _ ->
+      true ->
         client = AxiomAi.new(provider_atom(config()[:provider]), client_config())
 
         case AxiomAi.complete(client, prompt) do

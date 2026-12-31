@@ -29,6 +29,11 @@ defmodule Cadence.Shared.LLMTest do
     assert LLM.complete("hello") == {:error, :not_configured}
   end
 
+  test "complete/1 rejects an invalid UTF-8 prompt" do
+    put_config(api_key: "secret")
+    assert LLM.complete(<<0x89, "prompt">>) == {:error, :invalid_prompt}
+  end
+
   defp put_config(config) do
     Application.put_env(:cadence_shared, LLM, config)
     on_exit(fn -> Application.delete_env(:cadence_shared, LLM) end)

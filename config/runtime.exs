@@ -83,6 +83,7 @@ if config_env() != :test do
       String.to_integer(System.get_env("CAD_SYNC_RETRY_BACKOFF_MS", "30000")),
     sync_max_attempts: String.to_integer(System.get_env("CAD_SYNC_MAX_ATTEMPTS", "10")),
     sync_push_limit: String.to_integer(System.get_env("CAD_SYNC_PUSH_LIMIT", "100")),
+    sync_push_max_bytes: String.to_integer(System.get_env("CAD_SYNC_PUSH_MAX_BYTES", "33554432")),
     sync_exists_limit: String.to_integer(System.get_env("CAD_SYNC_EXISTS_LIMIT", "5000")),
     import_max_commits: String.to_integer(System.get_env("CAD_IMPORT_MAX_COMMITS", "2000")),
     import_max_blob_bytes:
