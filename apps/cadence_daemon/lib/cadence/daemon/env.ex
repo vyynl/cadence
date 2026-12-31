@@ -15,6 +15,13 @@ defmodule Cadence.Daemon.Env do
   @spec ignore_names() :: [String.t()]
   def ignore_names, do: Application.get_env(:cadence_daemon, :ignore, [])
 
+  @doc "Idle time before a watched snapshot commits, in milliseconds (default 30 minutes)."
+  @spec watch_debounce_ms() :: pos_integer()
+  def watch_debounce_ms do
+    Application.get_env(:cadence_daemon, :watch_debounce_ms, 1_800_000)
+    |> positive(1_800_000)
+  end
+
   @doc """
   Hub folder whose direct child directories are registered as projects.
 

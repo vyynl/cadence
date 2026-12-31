@@ -7,7 +7,7 @@ defmodule Cadence.Daemon.WatcherTest do
 
   alias Cadence.Daemon.{CommitQueue, Repo, Watcher}
   alias Cadence.Daemon.TestHelpers
-  alias Cadence.Shared.{Node, Project}
+  alias Cadence.Shared.{GitStore, Node, Project}
 
   setup do
     root = Path.join(System.tmp_dir!(), "cadence_watch_#{System.unique_integer([:positive])}")
@@ -228,6 +228,79 @@ defmodule Cadence.Daemon.WatcherTest do
     File.write!(Path.join(work_dir, "back.txt"), "hi\n")
 
     assert eventually(fn -> count_nodes(project) == before_count + 1 end)
+  end
+
+  test "reconcile_on_start commits a tree changed while stopped despite a long debounce",
+       %{work_dir: work_dir, git_dir: git_dir, project: project} do
+    file = Path.join(work_dir, "a.txt")
+    File.write!(file, "one\n")
+
+    queue =
+      start_supervised!(
+        {CommitQueue, [project_id: project.id, work_dir: work_dir, git_dir: git_dir]}
+      )
+
+    {:ok, base} = CommitQueue.commit(queue, "baseline")
+    File.write!(file, "two\n")
+
+    watcher =
+      start_supervised!(
+        {Watcher,
+         [
+           dir: work_dir,
+           commit_queue: queue,
+           backend: :fs_poll,
+           interval: 50,
+           debounce_ms: 60_000,
+           reconcile_on_start: true
+         ]}
+      )
+
+    # `:sys.get_state/1` is ordered after `handle_continue/2`, so the startup
+    # diff has completed when this returns. No debounce timer may be armed.
+    assert %{timer: nil} = :sys.get_state(watcher)
+    assert eventually(fn -> count_nodes(project) == 2 end)
+
+    assert [child] =
+             Repo.all(
+               from n in Node,
+                 where: n.project_id == ^project.id and n.id != ^base.id
+             )
+
+    assert child.parents == [base.id]
+
+    git = GitStore.init(git_dir, bare: true)
+
+    refute GitStore.read_commit(git, child.git_commit_sha).tree ==
+             GitStore.read_commit(git, base.git_commit_sha).tree
+  end
+
+  test "reconcile_on_start leaves an unchanged tree alone",
+       %{work_dir: work_dir, git_dir: git_dir, project: project} do
+    File.write!(Path.join(work_dir, "a.txt"), "same\n")
+
+    queue =
+      start_supervised!(
+        {CommitQueue, [project_id: project.id, work_dir: work_dir, git_dir: git_dir]}
+      )
+
+    {:ok, _base} = CommitQueue.commit(queue, "baseline")
+
+    watcher =
+      start_supervised!(
+        {Watcher,
+         [
+           dir: work_dir,
+           commit_queue: queue,
+           backend: :fs_poll,
+           interval: 50,
+           debounce_ms: 60_000,
+           reconcile_on_start: true
+         ]}
+      )
+
+    assert %{timer: nil} = :sys.get_state(watcher)
+    assert count_nodes(project) == 1
   end
 
   defp count_nodes(project) do

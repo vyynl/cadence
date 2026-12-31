@@ -75,6 +75,12 @@ Notable changes to Cadence. The format follows
 
 ### Changed
 
+- The daemon's default auto-commit debounce is now 30 minutes
+  (`CAD_WATCH_DEBOUNCE_MS=1800000`; still per-project and configurable). On
+  startup, each rehydrated project compares its working tree with its session
+  node and commits one node immediately when they differ, so edits made while
+  the daemon was stopped — or lost with a pending debounce — are captured
+  without waiting for another file change.
 - Spotlight switches keep the circular View Transition bloom and now ease the
   live block's height over the same 560ms timing, so the page below moves
   smoothly instead of jumping when switching between shorter/taller projects.

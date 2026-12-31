@@ -39,10 +39,12 @@ parent. A meld has 2–8 parents.
 ## Daemon
 
 The daemon watches registered project directories (or a **hub** whose direct
-children auto-register), debounces edits into commits, and keeps the Git objects
-and SQLite metadata locally. It imports existing Git history when a project is
-imported (preserving SHAs, parents, authors, and merges; imported nodes get the
-`imported` flag). A docs queue can create follow-up documentation nodes when an
+children auto-register), debounces edits into commits (30-minute per-project
+default; rehydrated projects reconcile the working tree on startup), and keeps
+the Git objects and SQLite metadata locally. It imports existing Git history
+when a project is imported (preserving SHAs, parents, authors, and merges;
+imported nodes get the `imported` flag). A docs queue can create follow-up
+documentation nodes when an
 LLM is configured. Commits, spawns, and switches never require the server.
 
 ## Sync and proposals

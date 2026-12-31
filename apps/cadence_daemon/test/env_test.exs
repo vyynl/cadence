@@ -19,6 +19,26 @@ defmodule Cadence.Daemon.EnvTest do
     assert Env.auth_token() == nil
   end
 
+  test "watch debounce defaults to 30 minutes and honours its env override" do
+    previous = Application.fetch_env(:cadence_daemon, :watch_debounce_ms)
+
+    on_exit(fn ->
+      case previous do
+        {:ok, value} -> Application.put_env(:cadence_daemon, :watch_debounce_ms, value)
+        :error -> Application.delete_env(:cadence_daemon, :watch_debounce_ms)
+      end
+    end)
+
+    Application.delete_env(:cadence_daemon, :watch_debounce_ms)
+    assert Env.watch_debounce_ms() == 1_800_000
+
+    Application.put_env(:cadence_daemon, :watch_debounce_ms, 0)
+    assert Env.watch_debounce_ms() == 1_800_000
+
+    Application.put_env(:cadence_daemon, :watch_debounce_ms, 1_234)
+    assert Env.watch_debounce_ms() == 1_234
+  end
+
   test "derives the websocket URL from the server URL" do
     on_exit(fn -> Application.delete_env(:cadence_daemon, :server_url) end)
 

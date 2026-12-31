@@ -37,7 +37,7 @@ if config_env() != :test do
     end
 
   config :cadence_daemon,
-    watch_debounce_ms: String.to_integer(System.get_env("CAD_WATCH_DEBOUNCE_MS", "2000")),
+    watch_debounce_ms: String.to_integer(System.get_env("CAD_WATCH_DEBOUNCE_MS", "1800000")),
     watch_backend: watch_backend,
     # Hub folder: every direct child directory is registered as a project.
     # Unset/empty keeps auto-discovery off.

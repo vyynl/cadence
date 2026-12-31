@@ -1,7 +1,9 @@
 defmodule Cadence.Daemon.ProjectsTest do
   use ExUnit.Case, async: false
 
-  alias Cadence.Daemon.{ProjectLocation, ProjectRegistry, Projects, Repo}
+  import Cadence.Daemon.TestHelpers, only: [await_poll_baseline: 2, eventually: 1]
+
+  alias Cadence.Daemon.{Nodes, ProjectLocation, ProjectRegistry, Projects, Repo}
   alias Cadence.Shared.{GitStore, Project}
 
   setup do
@@ -69,6 +71,45 @@ defmodule Cadence.Daemon.ProjectsTest do
     assert ProjectRegistry.lookup_queue(project.id) == nil
     assert :ok = Projects.rehydrate()
     assert ProjectRegistry.lookup_queue(project.id) == nil
+  end
+
+  test "register_project keeps the first node tied to a file change", %{work_dir: work_dir} do
+    File.write!(Path.join(work_dir, "a.txt"), "existing\n")
+    slug = "proj-#{System.unique_integer([:positive])}"
+
+    assert {:ok, project} =
+             Projects.register_project(%{
+               "name" => "Proj",
+               "slug" => slug,
+               "work_dir" => work_dir
+             })
+
+    on_exit(fn -> ProjectRegistry.stop_project(project.id) end)
+
+    watcher = {:via, Registry, {Cadence.Daemon.Queues, {:watcher, project.id}}}
+
+    await_poll_baseline(watcher, Path.join(work_dir, "a.txt"))
+
+    assert Nodes.list(project.id) == []
+  end
+
+  test "rehydrate reconciles a work tree changed while the daemon was stopped",
+       %{work_dir: work_dir} do
+    File.write!(Path.join(work_dir, "a.txt"), "dirty\n")
+    slug = "proj-#{System.unique_integer([:positive])}"
+
+    assert {:ok, project} =
+             Projects.register_project(
+               %{"name" => "Proj", "slug" => slug, "work_dir" => work_dir},
+               watch: false
+             )
+
+    on_exit(fn -> ProjectRegistry.stop_project(project.id) end)
+
+    assert ProjectRegistry.lookup_queue(project.id) == nil
+    assert :ok = Projects.rehydrate()
+    assert eventually(fn -> length(Nodes.list(project.id)) == 1 end)
+    assert [%{parents: []}] = Nodes.list(project.id)
   end
 
   test "register_project rejects a missing work_dir" do

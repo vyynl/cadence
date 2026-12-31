@@ -98,7 +98,11 @@ docker compose -f docker-compose.daemon.yml exec daemon \
 
 The same call is `POST /projects` on the daemon socket. Registration starts the
 watcher; the first node appears after the next file change plus
-`CAD_WATCH_DEBOUNCE_MS` of quiet.
+`CAD_WATCH_DEBOUNCE_MS` of quiet (default 30 minutes; each project has its own
+timer and nested directories share it). On startup, rehydrated projects compare
+the working tree with the session node and commit one node immediately when
+they differ, capturing edits made while the daemon was down (a restart during a
+pending debounce is covered the same way).
 
 ## Server connection
 

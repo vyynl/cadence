@@ -35,6 +35,7 @@ defmodule Cadence.Daemon.ProjectSupervisor do
       |> maybe_put(:backend, opts[:backend])
       |> maybe_put(:interval, opts[:interval])
       |> maybe_put(:reconnect_ms, opts[:reconnect_ms])
+      |> maybe_put(:reconcile_on_start, opts[:reconcile_on_start])
 
     children = [
       {CommitQueue,

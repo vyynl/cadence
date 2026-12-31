@@ -14,6 +14,13 @@ defmodule Cadence.Daemon.Watcher do
   last `resume/1` re-arms a debounce that was already pending (a user edit is
   never lost), so an automated write cannot create a second node (spec §9.3).
 
+  A watcher started for a rehydrated project (`reconcile_on_start: true`)
+  compares the current working tree with the session anchor once on start and
+  commits a node immediately when they differ. A daemon restart drops any
+  armed debounce timer, so this captures changes made while the daemon was
+  down without waiting for another file event; `skip_unchanged` makes the
+  reconciliation a no-op when the tree already matches.
+
   The watcher owns its file-system backend for its whole lifetime instead of
   dying with it. A project directory that is deleted, renamed, or briefly
   unreadable makes `file_system`'s backend crash; a linked watcher would then
@@ -27,7 +34,7 @@ defmodule Cadence.Daemon.Watcher do
 
   require Logger
 
-  alias Cadence.Daemon.CommitQueue
+  alias Cadence.Daemon.{CommitQueue, Env}
 
   @default_reconnect_ms 5_000
 
@@ -79,12 +86,7 @@ defmodule Cadence.Daemon.Watcher do
     dir = Keyword.fetch!(opts, :dir)
     queue = Keyword.fetch!(opts, :commit_queue)
 
-    debounce_ms =
-      Keyword.get(
-        opts,
-        :debounce_ms,
-        Application.get_env(:cadence_daemon, :watch_debounce_ms, 2000)
-      )
+    debounce_ms = Keyword.get(opts, :debounce_ms, Env.watch_debounce_ms())
 
     backend =
       Keyword.get(
@@ -107,18 +109,28 @@ defmodule Cadence.Daemon.Watcher do
       debounce_ms: debounce_ms
     }
 
-    case open_backend(state) do
-      {:ok, worker} ->
-        {:ok, %{state | worker: worker}}
+    state =
+      case open_backend(state) do
+        {:ok, worker} ->
+          %{state | worker: worker}
 
-      {:error, reason} ->
-        # Stay alive and retry. A watcher that stopped here would be restarted
-        # by the project supervisor; three failures in five seconds would
-        # terminate that supervisor.
-        log_failure(state, reason)
-        {:ok, schedule_reconnect(%{state | last_error: reason})}
+        {:error, reason} ->
+          # Stay alive and retry. A watcher that stopped here would be restarted
+          # by the project supervisor; three failures in five seconds would
+          # terminate that supervisor.
+          log_failure(state, reason)
+          schedule_reconnect(%{state | last_error: reason})
+      end
+
+    if Keyword.get(opts, :reconcile_on_start, false) do
+      {:ok, state, {:continue, :startup_reconcile}}
+    else
+      {:ok, state}
     end
   end
+
+  @impl true
+  def handle_continue(:startup_reconcile, state), do: {:noreply, reconcile_startup(state)}
 
   @impl true
   def handle_call({:suspend, token}, _from, state) do
@@ -280,6 +292,31 @@ defmodule Cadence.Daemon.Watcher do
   end
 
   defp suspended_state?(state), do: MapSet.size(state.suspensions) > 0
+
+  # A daemon restart drops any timer armed before it died. Rehydrated projects
+  # take one immediate snapshot so changes made while the daemon was down are
+  # captured without waiting for another file event; `skip_unchanged` keeps the
+  # unchanged case a no-op. If an automated writer already holds the watcher,
+  # fall back to the existing pending/resume path instead of committing under it.
+  defp reconcile_startup(state) do
+    cond do
+      suspended_state?(state) ->
+        %{state | pending: true}
+
+      File.dir?(state.dir) ->
+        try do
+          CommitQueue.commit(state.queue, :auto, skip_unchanged: true, timeout: 60_000)
+        catch
+          :exit, reason ->
+            Logger.warning("startup reconcile for #{state.dir} failed: #{inspect(reason)}")
+        end
+
+        state
+
+      true ->
+        state
+    end
+  end
 
   defp control(project_id, message) do
     case lookup(project_id) do

@@ -88,13 +88,23 @@ defmodule Cadence.Daemon.Projects do
     |> Enum.each(fn loc ->
       project = Repo.get(Project, loc.project_id)
 
+      # Capture whether the tree existed before CommitQueue.init/1 creates the
+      # working directory; a project directory missing at boot must not get a
+      # startup reconciliation node of an empty tree.
+      dir_existed? = File.dir?(loc.work_dir)
+
       if ProjectRegistry.lookup_queue(loc.project_id) == nil and not is_nil(project) and
            watchable?(loc) do
-        case ProjectRegistry.start_project(
-               project_id: loc.project_id,
-               work_dir: loc.work_dir,
-               git_dir: loc.git_dir
-             ) do
+        opts = [
+          project_id: loc.project_id,
+          work_dir: loc.work_dir,
+          git_dir: loc.git_dir
+        ]
+
+        opts =
+          if dir_existed?, do: Keyword.put(opts, :reconcile_on_start, true), else: opts
+
+        case ProjectRegistry.start_project(opts) do
           {:ok, _pid} ->
             :ok
 
