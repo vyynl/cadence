@@ -78,11 +78,11 @@ defmodule Cadence.ServerWeb.Components.ProposalResult do
           body={isolation_body(@audience)}
         />
       <% :none -> %>
-        <p class="note">Promotion proposals have no meld result.</p>
+        <p class="muted text-sm">Promotion proposals have no meld result.</p>
         <p :if={@target_node}>
-          <a class="button-link" href={~p"/p/#{@project_slug}/n/#{@target_node.id}"}>View the target node</a>
+          <a class="btn btn-outline btn-sm hl" href={~p"/p/#{@project_slug}/n/#{@target_node.id}"}>View the target node</a>
         </p>
-        <p :if={is_nil(@target_node)} class="note">The target node is not available.</p>
+        <p :if={is_nil(@target_node)} class="muted text-sm">The target node is not available.</p>
       <% {:ok, result} -> %>
         <%= if result.quarantined? do %>
           <Repo.quarantine
@@ -91,7 +91,7 @@ defmodule Cadence.ServerWeb.Components.ProposalResult do
             body={quarantine_body(@audience)}
           />
         <% else %>
-          <p class="note">
+          <p class="muted text-sm">
             {result.summary.added} added · {result.summary.modified} modified · {result.summary.deleted} deleted
             — compared with the first parent.
           </p>
@@ -107,24 +107,26 @@ defmodule Cadence.ServerWeb.Components.ProposalResult do
             </li>
           </ul>
 
-          <p :if={result.files == []} class="note">No file changes against the first parent.</p>
+          <p :if={result.files == []} class="muted text-sm">
+            No file changes against the first parent.
+          </p>
 
-          <p :if={result.hidden_count > 0} class="note">
+          <p :if={result.hidden_count > 0} class="muted text-sm">
             {result.hidden_count} {if result.hidden_count == 1, do: "file", else: "files"} hidden for security.
           </p>
 
-          <p :if={result.truncated?} class="note">The file list is truncated.</p>
+          <p :if={result.truncated?} class="muted text-sm">The file list is truncated.</p>
         <% end %>
       <% {:error, :missing_objects} -> %>
-        <p class="note">The meld result is not available yet.</p>
+        <p class="muted text-sm">The meld result is not available yet.</p>
       <% {:error, :too_large} -> %>
-        <p class="note">The result is too large to review in the browser.</p>
+        <p class="muted text-sm">The result is too large to review in the browser.</p>
       <% {:error, _reason} -> %>
-        <p class="note">The meld result is not available yet.</p>
+        <p class="muted text-sm">The meld result is not available yet.</p>
       <% _other -> %>
         <% # Deliberate fail-closed guard: an unexpected @result shape degrades to %>
         <% # the generic note instead of raising a 500 on the public page. %>
-        <p class="note">The meld result is not available yet.</p>
+        <p class="muted text-sm">The meld result is not available yet.</p>
     <% end %>
     """
   end

@@ -298,13 +298,8 @@ defmodule Cadence.ServerWeb.DAGLayout do
         "M #{px} #{start_y} L #{cx} #{end_y}"
 
       true ->
-        elbow_y = start_y + abs(cx - px)
-
-        if elbow_y >= end_y do
-          "M #{px} #{start_y} L #{cx} #{end_y}"
-        else
-          "M #{px} #{start_y} L #{cx} #{elbow_y} L #{cx} #{end_y}"
-        end
+        mid_y = Float.round((start_y + end_y) / 2, 1)
+        "M #{px} #{start_y} C #{px} #{mid_y}, #{cx} #{mid_y}, #{cx} #{end_y}"
     end
   end
 end

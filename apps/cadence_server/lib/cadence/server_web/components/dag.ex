@@ -40,6 +40,8 @@ defmodule Cadence.ServerWeb.Components.DAG do
             <g class="dag-edges">
               <path
                 :for={edge <- @layout.edges}
+                data-from={edge.from}
+                data-to={edge.to}
                 d={edge.path}
                 pathLength="1"
                 class={edge_classes(edge)}
@@ -50,6 +52,7 @@ defmodule Cadence.ServerWeb.Components.DAG do
             <g class="dag-nodes" aria-hidden="true">
               <g
                 :for={node <- @layout.nodes}
+                data-node-id={node.id}
                 class={node_classes(node, @selected_id, @layout.default_id)}
                 style={node_style(node, @layout)}
               >
@@ -78,6 +81,7 @@ defmodule Cadence.ServerWeb.Components.DAG do
                 :for={node <- @layout.nodes}
                 patch={~p"/p/#{@project_slug}/n/#{node.id}"}
                 class="dag-node-hit"
+                data-node-id={node.id}
                 aria-label={node_label(node)}
                 aria-current={if node.id == @selected_id, do: "true"}
               >
@@ -107,8 +111,7 @@ defmodule Cadence.ServerWeb.Components.DAG do
   defp edge_classes(edge) do
     [
       "dag-edge",
-      if(edge.intro?, do: "intro", else: "rest"),
-      "flag-#{edge.flag || "unknown"}"
+      if(edge.intro?, do: "intro", else: "rest")
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" ")

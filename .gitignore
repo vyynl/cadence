@@ -15,6 +15,11 @@ erl_crash.dump
 /apps/*/_build/
 /apps/*/deps/
 
+# Built browser assets (source lives in apps/cadence_server/assets; run
+# `mix assets.build`; favicon.svg stays tracked)
+/apps/cadence_server/priv/static/css/
+/apps/cadence_server/priv/static/js/
+
 # Local. The daemon reads its own file, which `*.env` does not match; ignore it
 # explicitly so a minted token can never be committed. The examples stay tracked.
 .env

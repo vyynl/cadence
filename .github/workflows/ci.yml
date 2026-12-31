@@ -92,6 +92,11 @@ jobs:
         # and mix_audit/sobelow are test/dev-only deps.
         run: mix deps.get
 
+      - name: Build browser assets
+        # Tailwind/esbuild output is git-ignored but served and asserted by
+        # asset tests; build it before the suite (spec §11).
+        run: mix assets.setup && mix assets.build
+
       - name: Check formatting
         # The `mix` formatter rewrites files after edits, so this is the only
         # proof the tree is formatter-clean.

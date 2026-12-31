@@ -34,20 +34,6 @@ defmodule Cadence.ServerWeb.Endpoint do
   def log_level(%{path_info: ["proposals" | _rest]}), do: false
   def log_level(_conn), do: :info
 
-  plug(Plug.Static,
-    at: "/assets/vendor",
-    from: {:phoenix, "priv/static"},
-    only: ["phoenix.min.js"],
-    gzip: false
-  )
-
-  plug(Plug.Static,
-    at: "/assets/vendor",
-    from: {:phoenix_live_view, "priv/static"},
-    only: ["phoenix_live_view.min.js"],
-    gzip: false
-  )
-
   plug(Plug.Static, at: "/assets", from: :cadence_server, gzip: false)
 
   plug(Cadence.ServerWeb.Parsers)

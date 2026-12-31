@@ -24,16 +24,16 @@ defmodule Cadence.ServerWeb.Components.Brand do
       focusable="false"
     >
       <title :if={@title}>{@title}</title>
-      <rect x="1" y="1" width="22" height="22" rx="6" fill="currentColor" opacity="0.12" />
+      <rect x="1" y="1" width="22" height="22" rx="6" fill="currentColor" />
       <path
         d="M9.2 11.2 14.9 8.3M9.2 12.8 14.9 15.7"
-        stroke="currentColor"
+        stroke="var(--color-primary-content, #ffffff)"
         stroke-width="1.6"
         stroke-linecap="round"
       />
-      <circle cx="7.2" cy="12" r="2.3" fill="currentColor" />
-      <circle cx="17.2" cy="7.6" r="2.3" fill="currentColor" />
-      <circle cx="17.2" cy="16.4" r="2.3" fill="currentColor" />
+      <circle cx="7.2" cy="12" r="2.3" fill="var(--color-primary-content, #ffffff)" />
+      <circle cx="17.2" cy="7.6" r="2.3" fill="var(--color-primary-content, #ffffff)" />
+      <circle cx="17.2" cy="16.4" r="2.3" fill="var(--color-primary-content, #ffffff)" />
     </svg>
     """
   end

@@ -20,7 +20,9 @@ COPY apps ./apps
 RUN mix local.hex --force \
   && mix local.rebar --force \
   && mix deps.get \
-  && mix compile
+  && mix compile \
+  && mix assets.setup \
+  && mix assets.build
 
 EXPOSE 4000
 

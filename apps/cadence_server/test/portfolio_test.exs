@@ -11,13 +11,13 @@ defmodule Cadence.Server.PortfolioTest do
   end
 
   describe "list_projects/0" do
-    test "lists projects newest first with node counts" do
+    test "lists projects by latest activity with node counts" do
       older = insert_project_with_created_at("older", ~U[2026-10-20 00:00:00Z])
       newer = insert_project_with_created_at("newer", ~U[2026-10-24 00:00:00Z])
 
-      insert_node(older, %{message: "older node"})
-      insert_node(newer, %{message: "newer one"})
-      insert_node(newer, %{message: "newer two"})
+      insert_node(older, %{message: "older node", created_at: ~U[2026-10-21 00:00:00Z]})
+      insert_node(newer, %{message: "newer one", created_at: ~U[2026-10-25 00:00:00Z]})
+      insert_node(newer, %{message: "newer two", created_at: ~U[2026-10-26 00:00:00Z]})
 
       assert [
                %{project: %{id: newer_id}, node_count: 2},
@@ -28,8 +28,81 @@ defmodule Cadence.Server.PortfolioTest do
       assert older_id == older.id
     end
 
+    test "orders projects by newest node even when an older project was created later" do
+      quiet = insert_project_with_created_at("quiet", ~U[2026-10-30 00:00:00Z])
+      active = insert_project_with_created_at("active", ~U[2026-10-20 00:00:00Z])
+
+      insert_node(quiet, %{message: "old", created_at: ~U[2026-10-21 00:00:00Z]})
+      insert_node(active, %{message: "fresh", created_at: ~U[2026-10-31 00:00:00Z]})
+
+      assert [%{project: %{id: active_id}}, %{project: %{id: quiet_id}}] =
+               Portfolio.list_projects()
+
+      assert active_id == active.id
+      assert quiet_id == quiet.id
+    end
+
+    test "returns up to eight recent public nodes newest first with messages redacted" do
+      project = insert_project_with_created_at("active", ~U[2026-10-20 00:00:00Z])
+
+      secret = "ghp_123456789012345678901234567890123456"
+
+      for index <- 1..10 do
+        insert_node(project, %{
+          message: if(index == 10, do: "leak #{secret}", else: "node #{index}"),
+          created_at: DateTime.add(~U[2026-10-21 00:00:00Z], index, :second)
+        })
+      end
+
+      assert [%{recent_nodes: nodes, latest_node: latest}] = Portfolio.list_projects()
+      assert length(nodes) == 8
+      assert Enum.map(nodes, & &1.message) |> Enum.take(2) |> hd() =~ "leak"
+      refute Enum.any?(nodes, &String.contains?(&1.message, secret))
+      assert latest.id == hd(nodes).id
+    end
+
     test "returns an empty list when there are no projects" do
       assert Portfolio.list_projects() == []
+    end
+
+    test "includes the newest node summary or nil for an empty project" do
+      project = insert_project_with_created_at("active", ~U[2026-10-24 00:00:00Z])
+      empty = insert_project_with_created_at("empty", ~U[2026-10-20 00:00:00Z])
+      at = ~U[2026-10-24 12:00:00.000000Z]
+
+      insert_node(project, %{
+        message: "older",
+        flags: [:functioning],
+        pinned: true,
+        created_at: at
+      })
+
+      newest =
+        insert_node(project, %{
+          message: "newest session",
+          flags: [:"in-progress"],
+          pinned: false,
+          created_at: DateTime.add(at, 1, :second)
+        })
+
+      assert [
+               %{
+                 project: %{id: active_id},
+                 latest_node: %{
+                   id: newest_id,
+                   message: "newest session",
+                   flags: [:"in-progress"],
+                   pinned: false,
+                   created_at: newest_created_at
+                 }
+               },
+               %{project: %{id: empty_id}, latest_node: nil}
+             ] = Portfolio.list_projects()
+
+      assert active_id == project.id
+      assert empty_id == empty.id
+      assert newest_id == newest.id
+      assert newest_created_at == newest.created_at
     end
   end
 

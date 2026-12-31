@@ -15,6 +15,7 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
   alias Cadence.Server.Accounts.TOTP
   alias Cadence.Server.AuthRateLimit
   alias Cadence.Server.Passkeys.Config
+  alias Cadence.ServerWeb.Components.Core
   alias Cadence.ServerWeb.Presentation
   alias Cadence.ServerWeb.UserAuth
 
@@ -23,6 +24,8 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
     socket =
       socket
       |> assign(:page_title, "Account · Cadence")
+      |> assign(:active_nav, :account)
+      |> assign(:active_account_tab, :account)
       |> assign(:enrollment, nil)
       |> assign(:recovery_codes, nil)
       |> assign(:form, to_form(%{"password" => "", "password_confirmation" => ""}, as: :password))
@@ -205,20 +208,19 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
   @impl true
   def render(assigns) do
     ~H"""
-    <main class="account-page">
-      <header class="account-header">
-        <h1>Account</h1>
-        <p class="auth-lede">Manage the credentials for this Cadence account.</p>
-      </header>
+    <div class="account-page page-reading space-y-5">
+      <Core.page_header
+        eyebrow="Account"
+        title="Account"
+        subtitle="Manage the credentials for this Cadence account."
+      />
 
-      <section class="account-card">
-        <h2>Email</h2>
-        <p class="account-value">{to_string(@current_user.email)}</p>
+      <Core.section_card title="Email" class="account-card">
+        <p class="account-value font-medium">{to_string(@current_user.email)}</p>
         <p class="auth-note">Accounts are created and reset by the operator.</p>
-      </section>
+      </Core.section_card>
 
-      <section class="account-card">
-        <h2>Password</h2>
+      <Core.section_card title="Password" class="account-card">
         <p :if={@current_user.hashed_password} class="account-value">
           A local password is set.
         </p>
@@ -226,110 +228,137 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
           No local password is set. OAuth and passkeys are the current sign-in methods.
         </p>
 
-        <.form for={@form} id="password-form" phx-submit="change_password" class="account-form">
-          <label class="auth-field">
-            <span>New password</span>
-            <input type="password" name="password[password]" autocomplete="new-password" required />
-          </label>
-          <label class="auth-field">
-            <span>Confirm new password</span>
-            <input
-              type="password"
-              name="password[password_confirmation]"
-              autocomplete="new-password"
-              required
-            />
-          </label>
-          <button type="submit" class="admin-button button-primary">
+        <.form
+          for={@form}
+          id="password-form"
+          phx-submit="change_password"
+          class="account-form space-y-3"
+        >
+          <Core.input
+            label="New password"
+            name="password[password]"
+            id="password-password"
+            type="password"
+            autocomplete="new-password"
+            required
+          />
+          <Core.input
+            label="Confirm new password"
+            name="password[password_confirmation]"
+            id="password-password_confirmation"
+            type="password"
+            autocomplete="new-password"
+            required
+          />
+          <Core.button type="submit" variant={:primary} phx-disable-with="Updating…">
             {if @current_user.hashed_password, do: "Change password", else: "Set password"}
-          </button>
+          </Core.button>
         </.form>
         <p class="auth-note">At least 12 characters. Other sessions are signed out.</p>
-      </section>
+      </Core.section_card>
 
-      <section class="account-card">
-        <h2>Two-factor authentication</h2>
-
+      <Core.section_card title="Two-factor authentication" class="account-card">
         <%= cond do %>
           <% @recovery_count.loading -> %>
-            <p class="auth-note">Loading…</p>
+            <div class="space-y-2" aria-busy="true">
+              <p class="sr-only">Loading recovery codes…</p>
+              <div class="skeleton-line w-1/2"></div>
+              <div class="skeleton-line w-2/3"></div>
+            </div>
           <% @recovery_count.failed -> %>
-            <p class="auth-error" role="alert">Could not load the account state.</p>
-            <button class="admin-button" phx-click="reload_account">Try again</button>
+            <p class="field-error" role="alert">Could not load the account state.</p>
+            <Core.button
+              variant={:outline}
+              size={:sm}
+              phx-click="reload_account"
+              phx-disable-with="Reloading…"
+            >
+              Try again
+            </Core.button>
           <% TOTP.enabled?(@current_user) -> %>
             <p class="account-value">
               TOTP is enabled. {recovery_count_label(@recovery_count.result)}
             </p>
 
-            <form id="regenerate-form" phx-submit="regenerate_recovery_codes" class="account-form">
-              <label class="auth-field">
-                <span>Current code to regenerate recovery codes</span>
+            <form id="regenerate-form" phx-submit="regenerate_recovery_codes" class="account-form space-y-3">
+              <Core.field label="Current code to regenerate recovery codes" for="regenerate-code">
                 <input
+                  id="regenerate-code"
                   type="text"
                   name="code"
                   inputmode="numeric"
                   autocomplete="one-time-code"
                   spellcheck="false"
-                  class="totp-code"
+                  class="input input-bordered w-full totp-code"
                   required
                 />
-              </label>
-              <button type="submit" class="admin-button">Regenerate recovery codes</button>
+              </Core.field>
+              <Core.button type="submit" variant={:outline} size={:sm} phx-disable-with="Generating…">
+                Regenerate recovery codes
+              </Core.button>
             </form>
 
-            <form id="disable-totp-form" phx-submit="disable_totp" class="account-form">
-              <label class="auth-field">
-                <span>Current code to disable TOTP</span>
+            <form id="disable-totp-form" phx-submit="disable_totp" class="account-form space-y-3">
+              <Core.field label="Current code to disable TOTP" for="disable-code">
                 <input
+                  id="disable-code"
                   type="text"
                   name="code"
                   inputmode="numeric"
                   autocomplete="one-time-code"
                   spellcheck="false"
-                  class="totp-code"
+                  class="input input-bordered w-full totp-code"
                   required
                 />
-              </label>
-              <button type="submit" class="admin-button button-warning">Disable TOTP</button>
+              </Core.field>
+              <Core.button type="submit" variant={:error} size={:sm} phx-disable-with="Disabling…">
+                Disable TOTP
+              </Core.button>
             </form>
           <% @enrollment -> %>
-            <div class="totp-step">
-              <h3>1. Scan this QR code</h3>
-              <img
-                :if={@enrollment.qr_data_uri}
-                src={@enrollment.qr_data_uri}
-                alt="TOTP enrollment QR code"
-                class="totp-qr"
-              />
+            <div class="totp-step space-y-2">
+              <h3 class="text-lg">1. Scan this QR code</h3>
+              <div :if={@enrollment.qr_data_uri} class="qr-frame">
+                <img
+                  src={@enrollment.qr_data_uri}
+                  alt="TOTP enrollment QR code"
+                  class="qr-code totp-qr"
+                />
+              </div>
               <p class="auth-note">Or enter this secret manually:</p>
               <code class="totp-secret">{@enrollment.secret}</code>
             </div>
-            <p :if={@enrollment.error} class="auth-error" role="alert">{@enrollment.error}</p>
-            <form id="confirm-totp-form" phx-submit="confirm_totp" class="account-form">
-              <label class="auth-field">
-                <span>2. Confirm the code</span>
+            <p :if={@enrollment.error} class="field-error" role="alert">{@enrollment.error}</p>
+            <form id="confirm-totp-form" phx-submit="confirm_totp" class="account-form space-y-3">
+              <Core.field label="2. Confirm the code" for="confirm-code">
                 <input
+                  id="confirm-code"
                   type="text"
                   name="code"
                   inputmode="numeric"
                   autocomplete="one-time-code"
                   spellcheck="false"
-                  class="totp-code"
+                  class="input input-bordered w-full totp-code"
                   required
                 />
-              </label>
-              <button type="submit" class="admin-button button-primary">
+              </Core.field>
+              <Core.button type="submit" variant={:primary} size={:sm} phx-disable-with="Enabling…">
                 Enable two-factor authentication
-              </button>
+              </Core.button>
             </form>
           <% true -> %>
             <p class="account-value">TOTP is not enabled.</p>
             <p class="auth-note">
               Password sign-in requires two-factor authentication; OAuth and passkey sign-ins may opt in.
             </p>
-            <button class="admin-button button-primary" phx-click="start_totp">
+            <Core.button
+              variant={:primary}
+              size={:sm}
+              phx-click="start_totp"
+              phx-disable-with="Starting…"
+            >
               Set up two-factor authentication
-            </button>
+            </Core.button>
         <% end %>
 
         <div :if={@recovery_codes} class="recovery-panel">
@@ -339,27 +368,37 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
             <li :for={code <- @recovery_codes}><code>{code}</code></li>
           </ul>
         </div>
-      </section>
+      </Core.section_card>
 
-      <section class="account-card">
-        <h2>Security keys and passkeys</h2>
+      <Core.section_card title="Security keys and passkeys" class="account-card">
         <p :if={Config.enabled?()} class="account-value">
-          <a class="button-link" href="/account/security">Manage security keys and passkeys</a>
+          <Core.button href="/account/security" variant={:outline} size={:sm}>
+            <Core.icon name="key" class="size-4" /> Manage security keys and passkeys
+          </Core.button>
         </p>
         <p :if={!Config.enabled?()} class="auth-note">
           Passkeys are disabled on this deployment.
         </p>
-      </section>
+      </Core.section_card>
 
-      <section class="account-card">
-        <h2>Daemon tokens</h2>
-
+      <Core.section_card title="Daemon tokens" class="account-card">
         <%= cond do %>
           <% @api_keys.loading -> %>
-            <p class="auth-note">Loading…</p>
+            <div class="space-y-2" aria-busy="true">
+              <p class="sr-only">Loading daemon tokens…</p>
+              <div class="skeleton-line w-2/3"></div>
+              <div class="skeleton-line w-1/2"></div>
+            </div>
           <% @api_keys.failed -> %>
-            <p class="auth-error" role="alert">Could not load your daemon tokens.</p>
-            <button class="admin-button" phx-click="reload_account">Try again</button>
+            <p class="field-error" role="alert">Could not load your daemon tokens.</p>
+            <Core.button
+              variant={:outline}
+              size={:sm}
+              phx-click="reload_account"
+              phx-disable-with="Reloading…"
+            >
+              Try again
+            </Core.button>
           <% @api_keys.result == [] -> %>
             <p class="auth-note">No daemon tokens yet.</p>
           <% true -> %>
@@ -367,7 +406,7 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
               <li :for={token <- @api_keys.result} class="credential-card">
                 <div class="credential-main">
                   <h3>{token_name(token)}</h3>
-                  <p class="note">
+                  <p class="muted text-sm">
                     created {Presentation.format_time(token.inserted_at)}
                     <span aria-hidden="true">·</span>
                     {token_expiry(token)}
@@ -377,7 +416,7 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
                 <div class="credential-actions">
                   <button
                     type="button"
-                    class="admin-button button-danger"
+                    class="btn btn-error btn-sm hl"
                     phx-click="revoke_token"
                     phx-value-id={token.id}
                     phx-disable-with="Revoking…"
@@ -393,22 +432,28 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
             </ul>
         <% end %>
 
-        <p class="account-value">
-          <a class="button-link" href="/auth/tokens/new">Create a daemon token</a>
-        </p>
-        <p class="auth-note">
+        <p class="account-value auth-note">
           Daemons authenticate with these tokens. Revoking one takes effect on the next request.
         </p>
-      </section>
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          <Core.button href="/auth/tokens/new" variant={:outline} size={:sm}>
+            <Core.icon name="plus" class="size-4" /> Create a daemon token
+          </Core.button>
+        </div>
+      </Core.section_card>
 
-      <section class="account-card">
-        <h2>Sessions</h2>
+      <Core.section_card title="Sessions" class="account-card">
         <p class="account-value">Signed in as {to_string(@current_user.email)}.</p>
-        <button class="admin-button button-warning" phx-click="sign_out_everywhere">
+        <Core.button
+          variant={:outline}
+          size={:sm}
+          phx-click="sign_out_everywhere"
+          phx-disable-with="Signing out…"
+        >
           Sign out of every session
-        </button>
-      </section>
-    </main>
+        </Core.button>
+      </Core.section_card>
+    </div>
     """
   end
 

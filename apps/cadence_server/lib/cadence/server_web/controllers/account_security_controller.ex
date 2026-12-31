@@ -84,6 +84,8 @@ defmodule Cadence.ServerWeb.AccountSecurityController do
     render(conn, :index,
       page_title: "Account security",
       page_description: "Manage the security keys and passkeys that sign in to your account.",
+      active_nav: :account,
+      active_account_tab: :security,
       credentials: credentials,
       max_credentials: Config.get().max_credentials,
       csrf: Plug.CSRFProtection.get_csrf_token()

@@ -1,57 +1,52 @@
-<main class="auth-shell">
-  <section class="auth-card" aria-labelledby="totp-setup-title">
-    <div class="auth-brand">
-      <Cadence.ServerWeb.Components.Brand.logo size={24} class="brand-logo" />
-      <span>Cadence</span>
-    </div>
+<Auth.card
+  title="Set up two-factor authentication"
+  title_id="totp-setup-title"
+  subtitle={@email}
+>
+  <Core.callout :if={@error} kind={:error}>
+    <p role="alert">{@error}</p>
+  </Core.callout>
 
-    <header class="auth-header">
-      <h1 id="totp-setup-title">Set up two-factor authentication</h1>
-      <p class="auth-lede">{@email}</p>
-    </header>
-
-    <p :if={@error} class="auth-error" role="alert">{@error}</p>
-
-    <div class="totp-step">
-      <h2>1. Scan this QR code</h2>
-      <p class="auth-note">
-        Use an authenticator app such as Aegis, 1Password, or Google Authenticator.
-      </p>
+  <div class="totp-step space-y-2">
+    <h2 class="text-lg">1. Scan this QR code</h2>
+    <p class="auth-note">
+      Use an authenticator app such as Aegis, 1Password, or Google Authenticator.
+    </p>
+    <div :if={@qr_data_uri} class="qr-frame">
       <img
-        :if={@qr_data_uri}
         src={@qr_data_uri}
         alt="TOTP enrollment QR code"
-        class="totp-qr"
+        class="qr-code totp-qr"
       />
-      <p class="auth-note">Or enter this secret manually:</p>
-      <code class="totp-secret">{@secret}</code>
     </div>
+    <p class="auth-note">Or enter this secret manually:</p>
+    <code class="totp-secret">{@secret}</code>
+  </div>
 
-    <div class="totp-step">
-      <h2>2. Confirm the code</h2>
-      <form action="/sign-in/totp/setup" method="post" class="auth-form" id="totp-confirm-form">
-        <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+  <div class="totp-step space-y-2">
+    <h2 class="text-lg">2. Confirm the code</h2>
+    <form action="/sign-in/totp/setup" method="post" class="auth-form space-y-4" id="totp-confirm-form">
+      <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
 
-        <label class="auth-field">
-          <span>Authentication code</span>
-          <input
-            type="text"
-            name="code"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            spellcheck="false"
-            placeholder="000000"
-            class="totp-code"
-            required
-          />
-        </label>
+      <Core.field label="Authentication code" for="code">
+        <input
+          id="code"
+          type="text"
+          name="code"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          spellcheck="false"
+          placeholder="000000"
+          class="input input-bordered w-full totp-code"
+          required
+        />
+      </Core.field>
 
-        <button type="submit" class="admin-button button-primary auth-submit">
-          Enable two-factor authentication
-        </button>
-      </form>
-    </div>
+      <Core.button type="submit" variant={:primary} class="w-full">
+        Enable two-factor authentication
+      </Core.button>
+    </form>
+  </div>
 
-    <p class="auth-note">You will receive recovery codes after confirming.</p>
-  </section>
-</main>
+  <p class="auth-note">You will receive recovery codes after confirming.</p>
+</Auth.card>

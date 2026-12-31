@@ -315,6 +315,14 @@ defmodule Cadence.ServerWeb.UserAuth do
     |> Phoenix.Component.assign(:current_user, user)
     |> Phoenix.Component.assign(:current_session, user_session)
     |> subscribe_to_session(token)
+    |> attach_hook(:clear_flash, :handle_event, fn
+      "lv:clear-flash", %{"key" => key}, socket ->
+        flash_key = if key in ["info", "error"], do: String.to_existing_atom(key), else: :info
+        {:noreply, Phoenix.LiveView.clear_flash(socket, flash_key)}
+
+      _event, _params, socket ->
+        {:cont, socket}
+    end)
   end
 
   defp subscribe_to_session(socket, token) when is_binary(token) do

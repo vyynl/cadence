@@ -5,15 +5,23 @@ defmodule Cadence.ServerWeb.ErrorHTML do
 
   use Cadence.ServerWeb, :html
 
+  alias Cadence.ServerWeb.Components.Core
+
   def render("404.html", _assigns) do
     assigns = %{}
 
     ~H"""
-    <article>
-      <p class="eyebrow">404</p>
-      <h1>Page not found</h1>
-      <p class="note">There is nothing at this address.</p>
-      <p><a class="button-link" href="/">Back to Cadence</a></p>
+    <article class="page-reading py-8">
+      <Core.section_card class="text-center">
+        <p class="eyebrow">404</p>
+        <h1 class="display-xl">Page not found</h1>
+        <p class="muted mt-2 text-sm">There is nothing at this address.</p>
+        <p class="mt-5">
+          <Core.button href="/" variant={:primary}>
+            <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+          </Core.button>
+        </p>
+      </Core.section_card>
     </article>
     """
   end
@@ -22,11 +30,17 @@ defmodule Cadence.ServerWeb.ErrorHTML do
     assigns = %{}
 
     ~H"""
-    <article>
-      <p class="eyebrow">500</p>
-      <h1>Something went wrong</h1>
-      <p class="note">The server could not complete this request.</p>
-      <p><a class="button-link" href="/">Back to Cadence</a></p>
+    <article class="page-reading py-8">
+      <Core.section_card class="text-center">
+        <p class="eyebrow">500</p>
+        <h1 class="display-xl">Something went wrong</h1>
+        <p class="muted mt-2 text-sm">The server could not complete this request.</p>
+        <p class="mt-5">
+          <Core.button href="/" variant={:primary}>
+            <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+          </Core.button>
+        </p>
+      </Core.section_card>
     </article>
     """
   end

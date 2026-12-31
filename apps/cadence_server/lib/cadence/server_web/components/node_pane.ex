@@ -12,7 +12,7 @@ defmodule Cadence.ServerWeb.Components.NodePane do
 
   use Cadence.ServerWeb, :html
 
-  alias Cadence.ServerWeb.Components.Repo
+  alias Cadence.ServerWeb.Components.{Core, Repo}
   alias Cadence.ServerWeb.Presentation
 
   attr(:project, :map, required: true)
@@ -28,6 +28,7 @@ defmodule Cadence.ServerWeb.Components.NodePane do
   attr(:current_path, :string, default: "")
   attr(:tree, :map, default: nil)
   attr(:file, :map, default: nil)
+  attr(:file_html, :string, default: nil)
   attr(:readme_html, :string, default: nil)
   attr(:readme_name, :string, default: nil)
   attr(:readme_redacted?, :boolean, default: false)
@@ -40,7 +41,11 @@ defmodule Cadence.ServerWeb.Components.NodePane do
 
   def pane(assigns) do
     ~H"""
-    <section class="repo-panel reveal" style={"--pane-delay: #{@pane_delay}ms"}>
+    <section
+      class="repo-panel reveal"
+      data-local-vt-target="project-pane"
+      style={"--pane-delay: #{@pane_delay}ms"}
+    >
       <div
         id={pane_id(@selected_node, @repo_action, @current_path)}
         class="node-pane"
@@ -73,7 +78,7 @@ defmodule Cadence.ServerWeb.Components.NodePane do
             </p>
           </header>
 
-          <p :if={not @node_in_graph?} class="note node-outside-graph">
+          <p :if={not @node_in_graph?} class="muted text-sm node-outside-graph">
             This commit is older than the rendered graph.
             <.link navigate={history_path(@project, @selected_node, @history_page)}>
               Find it in History
@@ -81,19 +86,25 @@ defmodule Cadence.ServerWeb.Components.NodePane do
           </p>
 
           <div :if={@can_manage?} class="admin-controls">
-            <button
+            <Core.button
               :if={@can_pin?}
-              type="button"
-              class="admin-button"
+              variant={:outline}
+              size={:sm}
               phx-click="toggle_pin"
               phx-value-id={@selected_node.id}
+              phx-disable-with="Updating…"
             >
               {if @selected_node.pinned, do: "Unpin node", else: "Pin node"}
-            </button>
+            </Core.button>
 
-            <button type="button" class="admin-button" phx-click="toggle_raw">
+            <Core.button
+              variant={:outline}
+              size={:sm}
+              phx-click="toggle_raw"
+              phx-disable-with="Updating…"
+            >
               {if @raw_view?, do: "Show filtered view", else: "Show raw content"}
-            </button>
+            </Core.button>
 
             <span :if={@raw_view?} class="admin-warning">
               Raw view — unfiltered content.
@@ -106,34 +117,34 @@ defmodule Cadence.ServerWeb.Components.NodePane do
                 <section class="actions-panel" aria-label="Actions">
                   <p class="eyebrow">Actions</p>
                   <ul class="action-list">
-                    <li :for={action <- actions}>
+                    <li :for={action <- actions} class="action-card">
                       <div class="action-heading">
                         <span class="action-name">{action.name}</span>
-                        <button
+                        <Core.button
                           :if={@can_manage?}
-                          type="button"
-                          class="admin-button button-primary"
+                          variant={:primary}
+                          size={:sm}
                           phx-click="run_action"
                           phx-value-action={action.name}
                           phx-disable-with="Starting…"
                         >
                           Run
-                        </button>
+                        </Core.button>
                       </div>
-                      <p :if={action.description} class="note">{action.description}</p>
+                      <p :if={action.description} class="muted text-sm">{action.description}</p>
                       <code>{action.command}</code>
                     </li>
                   </ul>
                   <p :if={@membership} class="action-history">
-                    <.link class="button-link" navigate={~p"/p/#{@project.slug}/runs"}>
+                    <Core.button navigate={~p"/p/#{@project.slug}/runs"} variant={:ghost} size={:xs}>
                       Run history
-                    </.link>
+                    </Core.button>
                   </p>
                 </section>
               <% :invalid -> %>
                 <section class="actions-panel" aria-label="Actions">
                   <p class="eyebrow">Actions</p>
-                  <p class="note">The actions manifest could not be read.</p>
+                  <p class="muted text-sm">The actions manifest could not be read.</p>
                 </section>
               <% nil -> %>
             <% end %>
@@ -142,15 +153,21 @@ defmodule Cadence.ServerWeb.Components.NodePane do
           <Repo.quarantine :if={@quarantine == :quarantined and not @raw_view?} />
 
           <div :if={@quarantine != :quarantined and @path_error} class="path-error">
-            <p class="note">{@path_error}</p>
-            <.link patch={~p"/p/#{@project.slug}/n/#{@selected_node.id}"}>
-              Back to repository root
-            </.link>
+            <Core.callout kind={:warning}>
+              <p>{@path_error}</p>
+              <.link
+                class="link text-primary font-medium"
+                patch={~p"/p/#{@project.slug}/n/#{@selected_node.id}"}
+              >
+                Back to repository root
+              </.link>
+            </Core.callout>
           </div>
 
           <Repo.file
             :if={@quarantine != :quarantined and is_nil(@path_error) and @file}
             file={@file}
+            html={@file_html}
             project_slug={@project.slug}
             node_id={@selected_node.id}
           />
@@ -174,20 +191,17 @@ defmodule Cadence.ServerWeb.Components.NodePane do
 
             <p
               :if={is_nil(@readme_html) and @readme_notice}
-              class="note"
+              class="muted text-sm"
             >
               {@readme_notice}
             </p>
 
-            <p
-              :if={is_nil(@readme_html) and is_nil(@readme_notice) and @current_path == ""}
-              class="note"
-            >
+            <p :if={is_nil(@readme_html) and is_nil(@readme_notice) and @current_path == ""} class="muted text-sm">
               No README in this snapshot.
             </p>
           </div>
         <% else %>
-          <p class="empty">No commits yet.</p>
+          <Core.empty_state icon="clock" title="No commits yet." message="Commit history will appear here once a daemon pushes a snapshot." />
         <% end %>
       </div>
     </section>

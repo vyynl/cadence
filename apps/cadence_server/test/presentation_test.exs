@@ -15,6 +15,23 @@ defmodule Cadence.ServerWeb.PresentationTest do
     end
   end
 
+  describe "markdown_file?/1" do
+    test "recognizes common Markdown extensions case-insensitively" do
+      assert Presentation.markdown_file?("README.md")
+      assert Presentation.markdown_file?("docs/guide.MARKDOWN")
+      assert Presentation.markdown_file?("notes.mdown")
+      assert Presentation.markdown_file?("a.mkd")
+      assert Presentation.markdown_file?("page.mdx")
+    end
+
+    test "leaves raw text and code files line-numbered" do
+      refute Presentation.markdown_file?("lib/demo.ex")
+      refute Presentation.markdown_file?("notes.txt")
+      refute Presentation.markdown_file?("Makefile")
+      refute Presentation.markdown_file?(nil)
+    end
+  end
+
   describe "format_flags/2" do
     test "renders the no-flag cases" do
       assert Presentation.format_flags([], false) == "no flags"

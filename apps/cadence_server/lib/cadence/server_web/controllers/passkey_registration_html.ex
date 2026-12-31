@@ -5,5 +5,7 @@ defmodule Cadence.ServerWeb.PasskeyRegistrationHTML do
 
   use Cadence.ServerWeb, :html
 
+  alias Cadence.ServerWeb.Components.Core
+
   embed_templates "passkey_registration_html/*"
 end

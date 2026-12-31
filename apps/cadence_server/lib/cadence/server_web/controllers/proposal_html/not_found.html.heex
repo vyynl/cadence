@@ -1,6 +1,13 @@
 <article>
-  <p class="eyebrow">404</p>
-  <h1>Proposal not found</h1>
-  <p class="note">There is no proposal at this address.</p>
-  <p><a class="button-link" href="/">Back to Cadence</a></p>
+  <Core.page_header
+    eyebrow="404"
+    title="Proposal not found"
+    subtitle="There is no proposal at this address."
+  >
+    <:actions>
+      <Core.button href="/" variant={:outline} size={:sm}>
+        <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+      </Core.button>
+    </:actions>
+  </Core.page_header>
 </article>

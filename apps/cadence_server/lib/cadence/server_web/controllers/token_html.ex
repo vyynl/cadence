@@ -10,5 +10,7 @@ defmodule Cadence.ServerWeb.TokenHTML do
 
   use Cadence.ServerWeb, :html
 
+  alias Cadence.ServerWeb.Components.{Auth, Core}
+
   embed_templates "token_html/*"
 end

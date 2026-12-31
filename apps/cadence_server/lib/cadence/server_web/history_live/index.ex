@@ -30,8 +30,9 @@ defmodule Cadence.ServerWeb.HistoryLive.Index do
 
   use Cadence.ServerWeb, :live_view
 
-  alias Cadence.Server.{Portfolio, PublicContent}
+  alias Cadence.Server.{Authorization, Portfolio, PublicContent}
   alias Cadence.ServerWeb.{Metadata, Presentation}
+  alias Cadence.ServerWeb.Components.Core
 
   @impl true
   def mount(_params, _session, socket) do
@@ -51,10 +52,21 @@ defmodule Cadence.ServerWeb.HistoryLive.Index do
         page = Presentation.page_number(params["page"])
         path = URI.parse(uri).path || "/p/#{project.slug}/history"
 
+        membership =
+          with %{id: user_id} <- socket.assigns[:current_user],
+               %{} = membership <- Portfolio.membership_for(user_id, project.id),
+               true <- Authorization.can_view?(membership) do
+            membership
+          else
+            _other -> nil
+          end
+
         socket =
           assign(socket,
             page_title: "History · #{project.name}",
             project: project,
+            active_tab: :history,
+            membership: membership,
             page: page,
             not_found: false,
             canonical_url: Metadata.canonical(path)
@@ -73,41 +85,67 @@ defmodule Cadence.ServerWeb.HistoryLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <article class="history-page">
+    <article class="history-page space-y-6">
       <%= if @not_found do %>
-        <p class="eyebrow">404</p>
-        <h1>Project not found</h1>
-        <p class="note">There is no project at this address.</p>
-        <p><a class="button-link" href="/">Back to Cadence</a></p>
+        <Core.page_header
+          eyebrow="404"
+          title="Project not found"
+          subtitle="There is no project at this address."
+        >
+          <:actions>
+            <Core.button href="/" variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+            </Core.button>
+          </:actions>
+        </Core.page_header>
       <% else %>
-        <header class="project-header">
-          <p class="eyebrow">History</p>
-          <h1>{@project.name}</h1>
-          <p class="slug">
-            <a class="button-link" href={~p"/p/#{@project.slug}"}>Back to project</a>
-          </p>
-        </header>
+        <Core.page_header
+          eyebrow="History"
+          title={@project.name}
+          subtitle={"Commits in #{@project.slug}, newest first."}
+        >
+          <:actions>
+            <Core.button navigate={~p"/p/#{@project.slug}"} variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to project
+            </Core.button>
+          </:actions>
+        </Core.page_header>
 
-        <section class="history-section">
+        <section
+          class="history-section"
+          aria-label="Commit history"
+          data-local-vt-target="history"
+        >
           <.async_result :let={page_data} assign={@node_page}>
             <:loading>
-              <p class="note">Loading history…</p>
+              <div class="space-y-3" aria-busy="true">
+                <p class="sr-only">Loading history…</p>
+                <div class="skeleton-block h-16 w-full"></div>
+                <div class="skeleton-block h-16 w-full"></div>
+                <div class="skeleton-block h-16 w-full"></div>
+              </div>
             </:loading>
 
             <:failed>
-              <p class="note">The commit history could not be loaded.</p>
+              <Core.callout kind={:error} title="History unavailable">
+                <p>The commit history could not be loaded.</p>
+              </Core.callout>
             </:failed>
 
             <% current_page = Presentation.page_for(page_data.offset, page_data.limit) %>
 
-            <p :if={page_data.total == 0} class="empty" id="history-empty">
-              No commits yet.
-            </p>
+            <div :if={page_data.total == 0} id="history-empty">
+              <Core.empty_state
+                icon="clock"
+                title="No commits yet."
+                message="Commits appear here as soon as the project receives history."
+              />
+            </div>
 
             <ul :if={page_data.nodes != []} class="history-list">
               <li :for={node <- page_data.nodes} id={"node-#{node.id}"} class="history-row">
                 <.link
-                  class="history-message"
+                  class="history-message hl"
                   navigate={~p"/p/#{@project.slug}/n/#{node.id}"}
                 >
                   {node.message || "(no message)"}
@@ -121,35 +159,26 @@ defmodule Cadence.ServerWeb.HistoryLive.Index do
                   {Presentation.format_time(node.created_at)}
                 </time>
 
-                <.link class="history-sha" navigate={~p"/p/#{@project.slug}/n/#{node.id}"}>
+                <.link
+                  class="history-sha hl"
+                  navigate={~p"/p/#{@project.slug}/n/#{node.id}"}
+                >
                   <code>{String.slice(node.git_commit_sha, 0, 12)}</code>
                 </.link>
               </li>
             </ul>
 
-            <nav
+            <Core.pager
               :if={page_data.total == 0 or page_data.has_prev or page_data.has_next}
               class="history-pager"
-              aria-label="Commit history pages"
-            >
-              <span class="note">Page {current_page} of {page_data.total_pages}</span>
-
-              <.link
-                :if={page_data.has_prev}
-                class="pager-link"
-                patch={~p"/p/#{@project.slug}/history?#{[page: current_page - 1]}"}
-              >
-                ← Newer
-              </.link>
-
-              <.link
-                :if={page_data.has_next}
-                class="pager-link"
-                patch={~p"/p/#{@project.slug}/history?#{[page: current_page + 1]}"}
-              >
-                Older →
-              </.link>
-            </nav>
+              label="Commit history pages"
+              page={current_page}
+              total_pages={page_data.total_pages}
+              prev_path={page_data.has_prev && ~p"/p/#{@project.slug}/history?#{[page: current_page - 1]}"}
+              next_path={page_data.has_next && ~p"/p/#{@project.slug}/history?#{[page: current_page + 1]}"}
+              prev_label="← Newer"
+              next_label="Older →"
+            />
           </.async_result>
         </section>
       <% end %>

@@ -18,6 +18,7 @@ defmodule Cadence.ServerWeb.Components.Incident do
 
   use Cadence.ServerWeb, :html
 
+  alias Cadence.ServerWeb.Components.Core
   alias Cadence.ServerWeb.Presentation
   alias Phoenix.LiveView.AsyncResult
 
@@ -56,14 +57,25 @@ defmodule Cadence.ServerWeb.Components.Incident do
 
       <.async_result :let={incidents} assign={@incidents}>
         <:loading>
-          <p class="note">Loading incidents…</p>
+          <div class="space-y-3" aria-busy="true">
+            <p class="sr-only">Loading incidents…</p>
+            <div class="skeleton-block h-16 w-full"></div>
+            <div class="skeleton-block h-16 w-full"></div>
+          </div>
         </:loading>
 
         <:failed>
-          <p class="note">The incident list could not be loaded.</p>
+          <Core.callout kind={:error} title="Incidents unavailable">
+            <p>The incident list could not be loaded.</p>
+          </Core.callout>
         </:failed>
 
-        <p :if={incidents == []} class="empty">No open incidents.</p>
+        <Core.empty_state
+          :if={incidents == []}
+          icon="shield"
+          title="No open incidents."
+          message="Critical and high alerts appear here while they block review."
+        />
 
         <ul :if={incidents != []} class="file-tree">
           <li
@@ -81,10 +93,14 @@ defmodule Cadence.ServerWeb.Components.Incident do
 
             <p class="node-meta">
               <span :if={incident.proposal_id}>
-                <a class="button-link" href={~p"/p/#{@project_slug}/reviews/#{incident.proposal_id}"}>Proposal</a>
+                <a class="link text-primary" href={~p"/p/#{@project_slug}/reviews/#{incident.proposal_id}"}>
+                  Proposal
+                </a>
               </span>
               <span :if={incident.node_id}>
-                <a class="button-link" href={~p"/p/#{@project_slug}/n/#{incident.node_id}"}>Node</a>
+                <a class="link text-primary" href={~p"/p/#{@project_slug}/n/#{incident.node_id}"}>
+                  Node
+                </a>
               </span>
               <span :if={is_nil(incident.proposal_id) and is_nil(incident.node_id)}>
                 Project-wide
@@ -105,21 +121,21 @@ defmodule Cadence.ServerWeb.Components.Incident do
             </dl>
 
             <div :if={@can_decide?} class="incident-actions">
-              <button
-                type="button"
-                class={resolution_button_class(incident)}
+              <Core.button
+                variant={resolution_variant(incident)}
+                size={:sm}
                 phx-click="resolve_incident"
                 phx-value-id={incident.id}
                 phx-disable-with="Resolving…"
               >
                 {resolution_label(incident)}
-              </button>
+              </Core.button>
               <span class="incident-hint">{resolution_hint(incident)}</span>
             </div>
           </li>
         </ul>
 
-        <p :if={length(incidents) == @max} class="note">
+        <p :if={length(incidents) == @max} class="muted text-sm">
           Showing the {@max} newest open incidents.
         </p>
       </.async_result>
@@ -130,8 +146,8 @@ defmodule Cadence.ServerWeb.Components.Incident do
   defp resolution_label(%{proposal_id: nil}), do: "Acknowledge"
   defp resolution_label(_incident), do: "Resolve"
 
-  defp resolution_button_class(%{proposal_id: nil}), do: "admin-button button-warning"
-  defp resolution_button_class(_incident), do: "admin-button button-primary"
+  defp resolution_variant(%{proposal_id: nil}), do: :soft
+  defp resolution_variant(_incident), do: :primary
 
   defp resolution_hint(%{proposal_id: nil}),
     do:

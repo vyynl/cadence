@@ -58,8 +58,8 @@ services:
     ports:
       - "4000:4000"
     volumes:
-      # Optional, for style iteration: edit CSS on the host and refresh the
-      # browser. Everything else needs an image rebuild.
+      # Optional, for style iteration: run `mix assets.build` on the host,
+      # then refresh the browser. Everything else needs an image rebuild.
       - ./apps/cadence_server/priv/static/css:/app/apps/cadence_server/priv/static/css
       - cadence-demo-git:/data/git
       # Actions: the server stages snapshots here and the host daemon mounts

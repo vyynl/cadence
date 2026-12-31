@@ -13,8 +13,20 @@ defmodule Cadence.MixProject do
       # the same `summary: [threshold: 80]`), so both levels are required to
       # keep a single 80% floor across every coverage entry point.
       test_coverage: [summary: [threshold: 80]],
+      aliases: aliases(),
       deps: deps(),
       releases: releases()
+    ]
+  end
+
+  # Asset builds run from the umbrella root so CI, Docker, and developers use
+  # the same commands (spec §11). Tailwind/esbuild tasks are provided by the
+  # cadence_server deps and configured in config/config.exs.
+  defp aliases do
+    [
+      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      "assets.build": ["tailwind cadence_server", "esbuild cadence_server"],
+      "assets.deploy": ["tailwind cadence_server --minify", "esbuild cadence_server --minify"]
     ]
   end
 

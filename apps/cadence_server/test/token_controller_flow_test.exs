@@ -63,6 +63,8 @@ defmodule Cadence.ServerWeb.TokenControllerFlowTest do
       assert conn.resp_body =~ "/assets/css/app.css"
       assert conn.resp_body =~ "auth-card"
       refute conn.resp_body =~ "<script"
+      refute conn.resp_body =~ "/assets/js/theme.js"
+      refute conn.resp_body =~ "data-theme-option"
 
       conn = post(conn, "/auth/tokens", %{"_csrf_token" => csrf_token!(conn), "name" => "daemon"})
 
@@ -75,6 +77,8 @@ defmodule Cadence.ServerWeb.TokenControllerFlowTest do
       assert conn.resp_body =~ "site-header"
       assert conn.resp_body =~ "token-value"
       refute conn.resp_body =~ "<script"
+      refute conn.resp_body =~ "/assets/js/theme.js"
+      refute conn.resp_body =~ "data-theme-option"
     end
   end
 

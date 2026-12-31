@@ -271,6 +271,7 @@ defmodule Cadence.ServerWeb.ProjectPane do
       page_title: "Cadence",
       page_description: nil,
       canonical_url: nil,
+      active_tab: :overview,
       project: nil,
       imported?: false,
       dag_layout: DAGLayout.layout([]),
@@ -292,6 +293,7 @@ defmodule Cadence.ServerWeb.ProjectPane do
       current_path: "",
       tree: nil,
       file: nil,
+      file_html: nil,
       readme_html: nil,
       readme_name: nil,
       readme_redacted?: false,
@@ -468,6 +470,7 @@ defmodule Cadence.ServerWeb.ProjectPane do
           current_path: path,
           tree: dir,
           file: nil,
+          file_html: nil,
           readme_html: readme_html,
           readme_name: readme_name,
           readme_redacted?: readme_redacted?,
@@ -490,6 +493,7 @@ defmodule Cadence.ServerWeb.ProjectPane do
         assign(socket,
           current_path: path,
           file: file,
+          file_html: render_file_markdown(file),
           tree: nil,
           readme_html: nil,
           readme_name: nil,
@@ -526,16 +530,31 @@ defmodule Cadence.ServerWeb.ProjectPane do
     end
   end
 
+  defp render_file_markdown(%{path: path, content: content}) when is_binary(content) do
+    if Presentation.markdown_file?(path), do: render_markdown(content)
+  end
+
+  defp render_file_markdown(_file), do: nil
+
   defp render_markdown(nil), do: nil
 
   defp render_markdown(markdown) do
     case MDEx.to_html(markdown,
            extension: [autolink: true, strikethrough: true, table: true, tasklist: true],
            render: [unsafe: false],
+           syntax_highlight: [
+             engine: :lumis,
+             opts: [
+               formatter:
+                 {:html_multi_themes,
+                  themes: [light: "github_light", dark: "github_dark"],
+                  default_theme: "light-dark()"}
+             ]
+           ],
            sanitize: MDEx.Document.default_sanitize_options()
          ) do
       {:ok, html} -> html
-      {:error, _reason} -> "<p>README could not be rendered.</p>"
+      {:error, _reason} -> "<p>Markdown could not be rendered.</p>"
     end
   end
 
@@ -651,6 +670,7 @@ defmodule Cadence.ServerWeb.ProjectPane do
       current_path: path,
       tree: nil,
       file: nil,
+      file_html: nil,
       readme_html: nil,
       readme_name: nil,
       readme_redacted?: false,

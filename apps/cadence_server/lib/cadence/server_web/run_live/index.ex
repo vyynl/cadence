@@ -34,6 +34,7 @@ defmodule Cadence.ServerWeb.RunLive.Index do
   alias Cadence.Server.Actions
   alias Cadence.Server.Actions.Runs
   alias Cadence.ServerWeb.{Presentation, ReviewAccess}
+  alias Cadence.ServerWeb.Components.Core
 
   @impl true
   def mount(_params, _session, socket) do
@@ -50,7 +51,7 @@ defmodule Cadence.ServerWeb.RunLive.Index do
   @impl true
   def handle_params(params, _uri, socket) do
     case ReviewAccess.authorize(socket.assigns[:current_user], params["slug"]) do
-      {:ok, project, _membership} ->
+      {:ok, project, membership} ->
         if Actions.enabled?() do
           user_id = socket.assigns.current_user.id
           page = Presentation.page_number(params["page"])
@@ -61,6 +62,8 @@ defmodule Cadence.ServerWeb.RunLive.Index do
             |> assign(
               page_title: "Runs · #{project.name}",
               project: project,
+              active_tab: :runs,
+              membership: membership,
               page: page,
               not_found: false
             )
@@ -111,47 +114,70 @@ defmodule Cadence.ServerWeb.RunLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <article class="run-page">
+    <article class="run-page space-y-5">
       <%= if @not_found do %>
-        <p class="eyebrow">404</p>
-        <h1>Project not found</h1>
-        <p class="note">There is no project at this address.</p>
-        <p><a class="button-link" href="/">Back to Cadence</a></p>
+        <Core.page_header
+          eyebrow="404"
+          title="Project not found"
+          subtitle="There is no project at this address."
+        >
+          <:actions>
+            <Core.button href="/" variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+            </Core.button>
+          </:actions>
+        </Core.page_header>
       <% else %>
-        <header class="project-header">
-          <p class="eyebrow">Action runs</p>
-          <h1>{@project.name}</h1>
-          <p class="slug">
-            <a class="button-link" href={~p"/p/#{@project.slug}"}>Back to project</a>
-          </p>
-        </header>
+        <Core.page_header
+          eyebrow="Action runs"
+          title={@project.name}
+          subtitle="Docker action runs executed against project snapshots."
+        >
+          <:actions>
+            <Core.button navigate={~p"/p/#{@project.slug}"} variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to project
+            </Core.button>
+          </:actions>
+        </Core.page_header>
 
-        <section class="run-queue">
-          <div class="panel-heading">
-            <h2>Runs</h2>
-          </div>
-
+        <Core.section_card class="run-queue" title="Runs">
+          <div data-local-vt-target="runs">
           <.async_result :let={page_data} assign={@run_page}>
             <:loading>
-              <p class="note">Loading runs…</p>
+              <div class="space-y-3" aria-busy="true">
+                <p class="sr-only">Loading runs…</p>
+                <div class="skeleton-block h-14 w-full"></div>
+                <div class="skeleton-block h-14 w-full"></div>
+              </div>
             </:loading>
 
             <:failed>
-              <p class="note">The run list could not be loaded.</p>
+              <Core.callout kind={:error} title="Runs unavailable">
+                <p>The run list could not be loaded.</p>
+              </Core.callout>
             </:failed>
 
             <% current_page = Presentation.page_for(page_data.offset, page_data.limit) %>
 
-            <p :if={page_data.runs == [] and current_page == 1} class="empty">
-              No action runs yet.
-            </p>
+            <Core.empty_state
+              :if={page_data.runs == [] and current_page == 1}
+              icon="play"
+              title="No action runs yet."
+              message="Run a project action from a node pane to see it here."
+            />
 
-            <p :if={page_data.runs == [] and current_page > 1} class="empty">
-              No runs on this page.
-              <.link patch={~p"/p/#{@project.slug}/runs?#{[page: 1]}"}>
-                Back to the newest runs
-              </.link>
-            </p>
+            <Core.empty_state
+              :if={page_data.runs == [] and current_page > 1}
+              icon="play"
+              title="No runs on this page."
+              message="This page is past the newest runs."
+            >
+              <:actions>
+                <Core.button patch={~p"/p/#{@project.slug}/runs?#{[page: 1]}"} variant={:outline} size={:sm}>
+                  Back to the newest runs
+                </Core.button>
+              </:actions>
+            </Core.empty_state>
 
             <ul :if={page_data.runs != []} class="run-list">
               <li :for={run <- page_data.runs} id={"run-#{run.id}"} class="run-row">
@@ -159,21 +185,26 @@ defmodule Cadence.ServerWeb.RunLive.Index do
                   {Presentation.run_status_label(run.status)}
                 </span>
 
-                <.link class="file-name" navigate={~p"/p/#{@project.slug}/runs/#{run.id}"}>
+                <.link class="file-name hl" navigate={~p"/p/#{@project.slug}/runs/#{run.id}"}>
                   {run.action_name}
                 </.link>
 
-                <.link class="note" navigate={~p"/p/#{@project.slug}/n/#{run.node_id}"}>
+                <.link
+                  class="muted text-xs"
+                  navigate={~p"/p/#{@project.slug}/n/#{run.node_id}"}
+                >
                   node {String.slice(run.node_id, 0, 8)}
                 </.link>
 
-                <span :if={is_integer(run.exit_code)} class="note">exit {run.exit_code}</span>
+                <span :if={is_integer(run.exit_code)} class="muted text-xs">
+                  exit {run.exit_code}
+                </span>
 
-                <span :if={Presentation.run_duration(run.started_at, run.finished_at)} class="note">
+                <span :if={Presentation.run_duration(run.started_at, run.finished_at)} class="muted text-xs">
                   {Presentation.run_duration(run.started_at, run.finished_at)}
                 </span>
 
-                <span :if={run.created_at} class="note">
+                <span :if={run.created_at} class="muted text-xs">
                   <time datetime={DateTime.to_iso8601(run.created_at)}>
                     {Presentation.age(run.created_at)}
                   </time>
@@ -181,31 +212,19 @@ defmodule Cadence.ServerWeb.RunLive.Index do
               </li>
             </ul>
 
-            <nav
+            <Core.pager
               :if={page_data.runs != [] and (page_data.has_prev or page_data.has_next)}
               class="run-pager"
-              aria-label="Run history pages"
-            >
-              <span class="note">Page {current_page}</span>
-
-              <.link
-                :if={page_data.has_prev}
-                class="pager-link"
-                patch={~p"/p/#{@project.slug}/runs?#{[page: current_page - 1]}"}
-              >
-                ← Newer runs
-              </.link>
-
-              <.link
-                :if={page_data.has_next}
-                class="pager-link"
-                patch={~p"/p/#{@project.slug}/runs?#{[page: current_page + 1]}"}
-              >
-                Older runs →
-              </.link>
-            </nav>
+              label="Run history pages"
+              page={current_page}
+              prev_path={page_data.has_prev && ~p"/p/#{@project.slug}/runs?#{[page: current_page - 1]}"}
+              next_path={page_data.has_next && ~p"/p/#{@project.slug}/runs?#{[page: current_page + 1]}"}
+              prev_label="← Newer runs"
+              next_label="Older runs →"
+            />
           </.async_result>
-        </section>
+          </div>
+        </Core.section_card>
       <% end %>
     </article>
     """

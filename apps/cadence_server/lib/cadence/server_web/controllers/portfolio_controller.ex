@@ -8,12 +8,25 @@ defmodule Cadence.ServerWeb.PortfolioController do
   alias Cadence.Server.Portfolio
   alias Cadence.ServerWeb.Metadata
 
-  def index(conn, _params) do
+  def index(conn, params) do
+    projects = Portfolio.list_projects()
+    spotlight = select_spotlight(projects, params["project"])
+
     render(conn, :index,
       page_title: "Cadence",
       page_description: "A portfolio of local-first project histories.",
       canonical_url: Metadata.canonical("/"),
-      projects: Portfolio.list_projects()
+      active_nav: :portfolio,
+      projects: projects,
+      spotlight: spotlight
     )
   end
+
+  defp select_spotlight([], _slug), do: nil
+
+  defp select_spotlight(projects, slug) when is_binary(slug) do
+    Enum.find(projects, &(&1.project.slug == slug)) || hd(projects)
+  end
+
+  defp select_spotlight(projects, _slug), do: hd(projects)
 end

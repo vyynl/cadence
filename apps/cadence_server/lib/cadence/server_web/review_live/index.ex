@@ -33,7 +33,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
   require Logger
 
   alias Cadence.Server.{Authorization, Incidents, ProposalView, Proposals}
-  alias Cadence.ServerWeb.Components.Incident
+  alias Cadence.ServerWeb.Components.{Core, Incident}
   alias Cadence.ServerWeb.Presentation
   alias Cadence.ServerWeb.ReviewAccess
 
@@ -61,6 +61,8 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
           |> assign(
             page_title: "Reviews · #{project.name}",
             project: project,
+            active_tab: :reviews,
+            membership: membership,
             not_found: false,
             can_decide?: Authorization.can_decide?(membership)
           )
@@ -146,20 +148,31 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <article class="review-page">
+    <article class="review-page space-y-5">
       <%= if @not_found do %>
-        <p class="eyebrow">404</p>
-        <h1>Project not found</h1>
-        <p class="note">There is no project at this address.</p>
-        <p><a class="button-link" href="/">Back to Cadence</a></p>
+        <Core.page_header
+          eyebrow="404"
+          title="Project not found"
+          subtitle="There is no project at this address."
+        >
+          <:actions>
+            <Core.button href="/" variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+            </Core.button>
+          </:actions>
+        </Core.page_header>
       <% else %>
-        <header class="project-header">
-          <p class="eyebrow">Reviews</p>
-          <h1>{@project.name}</h1>
-          <p class="slug">
-            <a class="button-link" href={~p"/p/#{@project.slug}"}>Back to project</a>
-          </p>
-        </header>
+        <Core.page_header
+          eyebrow="Reviews"
+          title={@project.name}
+          subtitle="Proposals and open incidents for this project."
+        >
+          <:actions>
+            <Core.button navigate={~p"/p/#{@project.slug}"} variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to project
+            </Core.button>
+          </:actions>
+        </Core.page_header>
 
         <Incident.panel
           incidents={@incidents}
@@ -168,21 +181,28 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
           max={Incidents.max_open_incidents()}
         />
 
-        <section class="proposal-queue">
-          <div class="panel-heading">
-            <h2>Proposals</h2>
-          </div>
-
+        <Core.section_card class="proposal-queue" title="Proposals">
           <.async_result :let={proposals} assign={@proposals}>
             <:loading>
-              <p class="note">Loading proposals…</p>
+              <div class="space-y-3" aria-busy="true">
+                <p class="sr-only">Loading proposals…</p>
+                <div class="skeleton-block h-14 w-full"></div>
+                <div class="skeleton-block h-14 w-full"></div>
+              </div>
             </:loading>
 
             <:failed>
-              <p class="note">The proposal list could not be loaded.</p>
+              <Core.callout kind={:error} title="Proposals unavailable">
+                <p>The proposal list could not be loaded.</p>
+              </Core.callout>
             </:failed>
 
-            <p :if={proposals == []} class="empty">No proposals yet.</p>
+            <Core.empty_state
+              :if={proposals == []}
+              icon="inbox"
+              title="No proposals yet."
+              message="Meld and promotion proposals appear here for review."
+            />
 
             <ul :if={proposals != []} class="proposal-list">
               <li :for={proposal <- proposals} id={"proposal-#{proposal.id}"} class="proposal-row">
@@ -198,9 +218,9 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
                   {proposal.status}
                 </span>
 
-                <span class="note">{parent_count(proposal)}</span>
+                <span class="muted text-xs">{parent_count(proposal)}</span>
 
-                <span :if={proposal.created_at} class="note">
+                <span :if={proposal.created_at} class="muted text-xs">
                   opened
                   <time datetime={DateTime.to_iso8601(proposal.created_at)}>
                     {Presentation.age(proposal.created_at)}
@@ -211,7 +231,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
               </li>
             </ul>
           </.async_result>
-        </section>
+        </Core.section_card>
       <% end %>
     </article>
     """

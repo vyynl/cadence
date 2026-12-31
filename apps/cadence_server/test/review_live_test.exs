@@ -821,8 +821,8 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       refute html =~ String.slice(long_reason, 0, 60) <> "…"
       refute html =~ "SHOULD_NOT_RENDER"
 
-      assert html =~ ~s(class="admin-button button-primary")
-      assert html =~ ~s(class="admin-button button-warning")
+      assert html =~ ~s(class="btn btn-primary btn-sm")
+      assert html =~ ~s(class="btn btn-soft btn-primary btn-sm")
       assert html =~ "Re-scans the stored result"
       assert html =~ "Acknowledges the alert only"
       assert html =~ "badge status-badge status-pending"
@@ -846,8 +846,8 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       show_html = render_async(show)
 
       assert show_html =~ "badge status-badge status-pending"
-      assert show_html =~ ~s(class="admin-button button-primary")
-      assert show_html =~ ~s(class="admin-button button-danger")
+      assert show_html =~ ~s(class="btn btn-primary")
+      assert show_html =~ ~s(class="btn btn-error")
       assert show_html =~ "file-status file-status-added"
       assert show_html =~ "file-status file-status-modified"
       refute show_html =~ "file-status file-status-deleted"

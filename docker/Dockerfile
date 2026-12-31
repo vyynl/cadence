@@ -39,6 +39,8 @@ RUN mix deps.get --only prod
 COPY apps ./apps
 
 RUN mix compile --warnings-as-errors
+# Build the browser CSS/JS before the release snapshot copies priv/static.
+RUN mix assets.setup && mix assets.deploy
 RUN mix release cadence
 
 # -- Runtime stage -----------------------------------------------------------

@@ -87,17 +87,26 @@ defmodule Cadence.Server.Portfolio do
     end
   end
 
-  @doc """
-  List public projects for the portfolio index, newest first.
+  @recent_nodes_limit 8
 
-  Returns `%{project: Project.t(), node_count: non_neg_integer(), imported?: boolean()}`
-  entries. `imported?` is true when any node carries the `:imported` flag.
+  @doc """
+  List public projects for the portfolio index, most recently active first.
+
+  Returns `%{project: Project.t(), node_count: non_neg_integer(), imported?: boolean(),
+  latest_node: map() | nil, recent_nodes: [map()]}` entries. `imported?` is true
+  when any node carries the `:imported` flag. `recent_nodes` holds up to the
+  newest #{@recent_nodes_limit} node summaries (`id`, `message`, `flags`,
+  `pinned`, `parents`, `created_at`), newest first, with public message
+  redaction applied; `latest_node` is the first entry or `nil`. Projects are
+  ordered by their latest node timestamp, then project creation, then id.
   """
   @spec list_projects() :: [
           %{
             project: Project.t(),
             node_count: non_neg_integer(),
-            imported?: boolean()
+            imported?: boolean(),
+            latest_node: map() | nil,
+            recent_nodes: [map()]
           }
         ]
   def list_projects do
@@ -127,12 +136,76 @@ defmodule Cadence.Server.Portfolio do
       )
       |> MapSet.new()
 
-    Enum.map(projects, fn project ->
+    recent = recent_nodes(Enum.map(projects, & &1.id))
+
+    projects
+    |> Enum.map(fn project ->
+      nodes = Map.get(recent, project.id, [])
+
       %{
         project: project,
         node_count: Map.get(counts, project.id, 0),
-        imported?: MapSet.member?(imported, project.id)
+        imported?: MapSet.member?(imported, project.id),
+        latest_node: List.first(nodes),
+        recent_nodes: nodes
       }
+    end)
+    |> Enum.sort_by(
+      fn %{project: project, latest_node: latest} ->
+        activity = if latest, do: datetime_key(latest.created_at), else: 0
+        {activity, datetime_key(project.created_at), project.id}
+      end,
+      :desc
+    )
+  end
+
+  defp datetime_key(%DateTime{} = datetime), do: DateTime.to_unix(datetime, :microsecond)
+  defp datetime_key(_other), do: 0
+
+  defp recent_nodes([]), do: %{}
+
+  defp recent_nodes(project_ids) do
+    windowed =
+      from(n in Node,
+        where: n.project_id in ^project_ids,
+        windows: [
+          recent: [
+            partition_by: n.project_id,
+            order_by: [desc: n.created_at, desc: n.id]
+          ]
+        ],
+        select: %{
+          project_id: n.project_id,
+          id: n.id,
+          message: n.message,
+          flags: n.flags,
+          pinned: n.pinned,
+          parents: n.parents,
+          created_at: n.created_at,
+          row_number: over(row_number(), :recent)
+        }
+      )
+
+    from(w in subquery(windowed),
+      where: w.row_number <= ^@recent_nodes_limit,
+      order_by: [asc: w.project_id, desc: w.created_at, desc: w.id],
+      select: %{
+        project_id: w.project_id,
+        id: w.id,
+        message: w.message,
+        flags: w.flags,
+        pinned: w.pinned,
+        parents: w.parents,
+        created_at: w.created_at
+      }
+    )
+    |> Repo.all()
+    |> Enum.map(fn node ->
+      %{node | message: PublicContent.redact_message(node.message)}
+    end)
+    |> Enum.group_by(& &1.project_id)
+    |> Map.new(fn {project_id, nodes} ->
+      {project_id, Enum.map(nodes, &Map.delete(&1, :project_id))}
     end)
   end
 

@@ -5,5 +5,7 @@ defmodule Cadence.ServerWeb.Layouts do
 
   use Cadence.ServerWeb, :html
 
+  alias Cadence.ServerWeb.Components.{Core, Shell}
+
   embed_templates "layouts/*"
 end

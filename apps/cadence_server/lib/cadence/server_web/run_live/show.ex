@@ -30,6 +30,7 @@ defmodule Cadence.ServerWeb.RunLive.Show do
   alias Cadence.Server.Actions.Runs
   alias Cadence.Server.ActionRun
   alias Cadence.ServerWeb.{Presentation, ReviewAccess}
+  alias Cadence.ServerWeb.Components.Core
 
   @artifact_page_size 100
 
@@ -49,7 +50,7 @@ defmodule Cadence.ServerWeb.RunLive.Show do
   @impl true
   def handle_params(params, _uri, socket) do
     case ReviewAccess.authorize(socket.assigns[:current_user], params["slug"]) do
-      {:ok, project, _membership} ->
+      {:ok, project, membership} ->
         if Actions.enabled?() do
           run_id = params["run_id"]
           user_id = socket.assigns.current_user.id
@@ -61,6 +62,8 @@ defmodule Cadence.ServerWeb.RunLive.Show do
             |> assign(
               page_title: "Run · #{project.name}",
               project: project,
+              active_tab: :runs,
+              membership: membership,
               run_id: run_id,
               artifacts_page: artifacts_page,
               not_found: false
@@ -111,100 +114,126 @@ defmodule Cadence.ServerWeb.RunLive.Show do
   @impl true
   def render(assigns) do
     ~H"""
-    <article class="run-page">
+    <article class="run-page space-y-5">
       <%= if @not_found do %>
-        <p class="eyebrow">404</p>
-        <h1>Project not found</h1>
-        <p class="note">There is no project at this address.</p>
-        <p><a class="button-link" href="/">Back to Cadence</a></p>
+        <Core.page_header
+          eyebrow="404"
+          title="Project not found"
+          subtitle="There is no project at this address."
+        >
+          <:actions>
+            <Core.button href="/" variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+            </Core.button>
+          </:actions>
+        </Core.page_header>
       <% else %>
-        <header class="project-header">
-          <p class="eyebrow">Action run</p>
-          <h1>{@project.name}</h1>
-          <p class="slug">
-            <a class="button-link" href={~p"/p/#{@project.slug}"}>Back to project</a>
-            <a class="button-link" href={~p"/p/#{@project.slug}/runs"}>All runs</a>
-          </p>
-        </header>
+        <Core.page_header eyebrow="Action run" title={@project.name}>
+          <:actions>
+            <Core.button navigate={~p"/p/#{@project.slug}"} variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to project
+            </Core.button>
+            <Core.button navigate={~p"/p/#{@project.slug}/runs"} variant={:outline} size={:sm}>
+              <Core.icon name="list" class="size-4" /> All runs
+            </Core.button>
+          </:actions>
+        </Core.page_header>
 
+        <div data-local-vt-target="run-detail">
         <.async_result :let={payload} assign={@run_state}>
           <:loading>
-            <p class="note">Loading run…</p>
+            <div class="space-y-4" aria-busy="true">
+              <p class="sr-only">Loading run…</p>
+              <div class="skeleton-block h-10 w-1/2"></div>
+              <div class="skeleton-block h-32 w-full"></div>
+              <div class="skeleton-block h-40 w-full"></div>
+            </div>
           </:loading>
 
           <:failed>
-            <p class="note">This run was not found in this project.</p>
-            <p><a class="button-link" href={~p"/p/#{@project.slug}/runs"}>Back to runs</a></p>
+            <Core.callout kind={:error} title="Run unavailable">
+              <p>This run was not found in this project.</p>
+              <p class="mt-2">
+                <Core.button navigate={~p"/p/#{@project.slug}/runs"} variant={:outline} size={:sm}>
+                  Back to runs
+                </Core.button>
+              </p>
+            </Core.callout>
           </:failed>
 
-          <section class="run-detail">
+          <section class="run-detail space-y-5">
             <% {shown_artifacts, artifact_page, artifact_pages} =
               artifact_slice(payload.artifacts, @artifacts_page) %>
 
-            <div class="run-detail-heading">
+            <div class="run-detail-heading flex flex-wrap items-center gap-3">
               <h2>{payload.run.action_name}</h2>
-              <span class={Presentation.run_status_class(payload.run.status)}>
+              <span
+                class={Presentation.run_status_class(payload.run.status)}
+                aria-live="polite"
+              >
                 {Presentation.run_status_label(payload.run.status)}
               </span>
             </div>
 
-            <p :if={payload.run.status == :queued} class="note">
-              Queued: the run starts when this project has a free action slot.
-            </p>
+            <Core.callout :if={payload.run.status == :queued} kind={:note}>
+              <p>Queued: the run starts when this project has a free action slot.</p>
+            </Core.callout>
 
-            <p :if={payload.run.status == :running} class="note">
-              The action is running. Output is captured when the container exits.
-            </p>
+            <Core.callout :if={payload.run.status == :running} kind={:note}>
+              <p>The action is running. Output is captured when the container exits.</p>
+            </Core.callout>
 
-            <p :if={Presentation.run_error_label(payload.run.error_reason)} class="run-error">
-              {Presentation.run_error_label(payload.run.error_reason)}
-            </p>
+            <Core.callout :if={Presentation.run_error_label(payload.run.error_reason)} kind={:error}>
+              <p class="run-error">{Presentation.run_error_label(payload.run.error_reason)}</p>
+            </Core.callout>
 
-            <dl class="run-meta">
-              <dt>Node</dt>
-              <dd>
-                <.link navigate={~p"/p/#{@project.slug}/n/#{payload.run.node_id}"}>
-                  {String.slice(payload.run.node_id, 0, 8)}
-                </.link>
-              </dd>
+            <Core.section_card>
+              <dl class="run-meta">
+                <dt>Node</dt>
+                <dd>
+                  <.link class="link text-primary" navigate={~p"/p/#{@project.slug}/n/#{payload.run.node_id}"}>
+                    {String.slice(payload.run.node_id, 0, 8)}
+                  </.link>
+                </dd>
 
-              <dt>Command</dt>
-              <dd><code>{payload.run.command}</code></dd>
+                <dt>Command</dt>
+                <dd><code>{payload.run.command}</code></dd>
 
-              <dt :if={payload.run.image}>Image</dt>
-              <dd :if={payload.run.image}><code>{payload.run.image}</code></dd>
+                <dt :if={payload.run.image}>Image</dt>
+                <dd :if={payload.run.image}><code>{payload.run.image}</code></dd>
 
-              <dt :if={payload.run.started_at}>Started</dt>
-              <dd :if={payload.run.started_at}>
-                {Presentation.format_time(payload.run.started_at)}
-              </dd>
+                <dt :if={payload.run.started_at}>Started</dt>
+                <dd :if={payload.run.started_at}>
+                  {Presentation.format_time(payload.run.started_at)}
+                </dd>
 
-              <dt :if={payload.run.finished_at}>Finished</dt>
-              <dd :if={payload.run.finished_at}>
-                {Presentation.format_time(payload.run.finished_at)}
-              </dd>
+                <dt :if={payload.run.finished_at}>Finished</dt>
+                <dd :if={payload.run.finished_at}>
+                  {Presentation.format_time(payload.run.finished_at)}
+                </dd>
 
-              <dt
-                :if={Presentation.run_duration(payload.run.started_at, payload.run.finished_at)}
-              >
-                Duration
-              </dt>
-              <dd
-                :if={Presentation.run_duration(payload.run.started_at, payload.run.finished_at)}
-              >
-                {Presentation.run_duration(payload.run.started_at, payload.run.finished_at)}
-              </dd>
+                <dt
+                  :if={Presentation.run_duration(payload.run.started_at, payload.run.finished_at)}
+                >
+                  Duration
+                </dt>
+                <dd
+                  :if={Presentation.run_duration(payload.run.started_at, payload.run.finished_at)}
+                >
+                  {Presentation.run_duration(payload.run.started_at, payload.run.finished_at)}
+                </dd>
 
-              <dt :if={is_integer(payload.run.exit_code)}>Exit code</dt>
-              <dd :if={is_integer(payload.run.exit_code)}>{payload.run.exit_code}</dd>
-            </dl>
+                <dt :if={is_integer(payload.run.exit_code)}>Exit code</dt>
+                <dd :if={is_integer(payload.run.exit_code)}>{payload.run.exit_code}</dd>
+              </dl>
+            </Core.section_card>
 
-            <section class="run-output" aria-label="Run output">
-              <h3>Output</h3>
+            <section class="run-output section-card" aria-label="Run output">
+              <h3 class="display-lg text-lg">Output</h3>
 
               <p :if={payload.run.log_path} class="run-output-actions">
                 <a
-                  class="run-log-download"
+                  class="run-log-download hl"
                   href={~p"/p/#{@project.slug}/runs/#{payload.run.id}/log"}
                 >
                   Download raw log
@@ -212,19 +241,19 @@ defmodule Cadence.ServerWeb.RunLive.Show do
               </p>
               <% terminal? = ActionRun.terminal?(payload.run.status) %>
 
-              <p :if={payload.log in [nil, ""] and terminal?} class="note">
+              <p :if={payload.log in [nil, ""] and terminal?} class="muted text-sm">
                 No output was captured.
               </p>
-              <p :if={payload.log in [nil, ""] and not terminal?} class="note">
+              <p :if={payload.log in [nil, ""] and not terminal?} class="muted text-sm">
                 Output will appear when the run finishes.
               </p>
               <pre :if={payload.log not in [nil, ""]} class="run-log">{payload.log}</pre>
             </section>
 
-            <section class="run-artifacts" aria-label="Run artifacts">
-              <h3>Artifacts</h3>
+            <section class="run-artifacts section-card" aria-label="Run artifacts">
+              <h3 class="display-lg text-lg">Artifacts</h3>
 
-              <p :if={payload.run.artifact_error} class="note">
+              <p :if={payload.run.artifact_error} class="muted text-sm">
                 Artifacts were not collected. The run status is unaffected.
               </p>
 
@@ -232,7 +261,7 @@ defmodule Cadence.ServerWeb.RunLive.Show do
                 :if={
                   payload.artifacts == [] and is_nil(payload.run.artifact_error) and terminal?
                 }
-                class="note"
+                class="muted text-sm"
               >
                 No artifacts were produced.
               </p>
@@ -242,7 +271,7 @@ defmodule Cadence.ServerWeb.RunLive.Show do
                   payload.artifacts == [] and is_nil(payload.run.artifact_error) and
                     not terminal?
                 }
-                class="note"
+                class="muted text-sm"
               >
                 Artifacts will appear when the run finishes.
               </p>
@@ -250,16 +279,17 @@ defmodule Cadence.ServerWeb.RunLive.Show do
               <ul :if={shown_artifacts != []} class="artifact-list">
                 <li :for={artifact <- shown_artifacts} class="artifact-row">
                   <a
+                    class="link text-primary"
                     href={artifact_href(@project.slug, payload.run.id, artifact.path)}
                     download
                   >
                     {artifact.path}
                   </a>
-                  <span class="note">{format_size(artifact.size)}</span>
+                  <span class="muted text-xs">{format_size(artifact.size)}</span>
                 </li>
               </ul>
 
-              <p :if={artifact_pages > 1} class="note">
+              <p :if={artifact_pages > 1} class="muted text-sm">
                 Page {artifact_page} of {artifact_pages} · {length(payload.artifacts)} artifacts
               </p>
 
@@ -268,29 +298,32 @@ defmodule Cadence.ServerWeb.RunLive.Show do
                 class="run-pager"
                 aria-label="Artifact pages"
               >
-                <.link
+                <Core.button
                   :if={artifact_page > 1}
-                  class="pager-link"
                   patch={
                     ~p"/p/#{@project.slug}/runs/#{payload.run.id}?#{[artifacts_page: artifact_page - 1]}"
                   }
+                  variant={:outline}
+                  size={:sm}
                 >
                   ← Previous artifacts
-                </.link>
+                </Core.button>
 
-                <.link
+                <Core.button
                   :if={artifact_page < artifact_pages}
-                  class="pager-link"
                   patch={
                     ~p"/p/#{@project.slug}/runs/#{payload.run.id}?#{[artifacts_page: artifact_page + 1]}"
                   }
+                  variant={:outline}
+                  size={:sm}
                 >
                   More artifacts →
-                </.link>
+                </Core.button>
               </nav>
             </section>
           </section>
         </.async_result>
+        </div>
       <% end %>
     </article>
     """

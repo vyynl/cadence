@@ -44,7 +44,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
     PublicContent
   }
 
-  alias Cadence.ServerWeb.Components.ProposalResult
+  alias Cadence.ServerWeb.Components.{Core, ProposalResult}
   alias Cadence.ServerWeb.Presentation
   alias Cadence.ServerWeb.ReviewAccess
   alias Cadence.Shared.UUID
@@ -74,6 +74,8 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
           |> assign(
             page_title: "Review · #{project.name}",
             project: project,
+            active_tab: :reviews,
+            membership: membership,
             proposal_id: normalize_id(params["proposal_id"]),
             not_found: false,
             can_decide?: Authorization.can_decide?(membership),
@@ -136,89 +138,109 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
   @impl true
   def render(assigns) do
     ~H"""
-    <article class="review-page">
+    <article class="review-page space-y-5">
       <%= if @not_found do %>
-        <p class="eyebrow">404</p>
-        <h1>Project not found</h1>
-        <p class="note">There is no project at this address.</p>
-        <p><a class="button-link" href="/">Back to Cadence</a></p>
+        <Core.page_header
+          eyebrow="404"
+          title="Project not found"
+          subtitle="There is no project at this address."
+        >
+          <:actions>
+            <Core.button href="/" variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+            </Core.button>
+          </:actions>
+        </Core.page_header>
       <% else %>
-        <p class="eyebrow">
-          <a class="button-link" href={~p"/p/#{@project.slug}/reviews"}>Reviews</a>
-          <span class="note">/ {@project.name}</span>
-        </p>
-
         <.async_result :let={review} assign={@review}>
           <:loading>
-            <p class="note">Loading the proposal…</p>
+            <div class="space-y-4" aria-busy="true">
+              <p class="sr-only">Loading the proposal…</p>
+              <div class="skeleton-block h-10 w-2/3"></div>
+              <div class="skeleton-block h-40 w-full"></div>
+              <div class="skeleton-block h-40 w-full"></div>
+            </div>
           </:loading>
 
           <:failed :let={reason}>
-            <h1>{if reason == {:error, :not_found}, do: "Proposal not found", else: "Proposal unavailable"}</h1>
-
-            <p :if={reason == {:error, :not_found}} class="note">
-              This project has no proposal with that address.
-            </p>
-
-            <p :if={reason != {:error, :not_found}} class="note">
-              The proposal could not be loaded.
-            </p>
-
-            <p><a class="button-link" href={~p"/p/#{@project.slug}/reviews"}>Back to reviews</a></p>
+            <Core.page_header
+              eyebrow="Review"
+              title={if reason == {:error, :not_found}, do: "Proposal not found", else: "Proposal unavailable"}
+              subtitle={
+                if reason == {:error, :not_found},
+                  do: "This project has no proposal with that address.",
+                  else: "The proposal could not be loaded."
+              }
+            >
+              <:actions>
+                <Core.button navigate={~p"/p/#{@project.slug}/reviews"} variant={:outline} size={:sm}>
+                  <Core.icon name="arrow-left" class="size-4" /> Back to reviews
+                </Core.button>
+              </:actions>
+            </Core.page_header>
           </:failed>
 
-          <header class="project-header">
-            <p class="eyebrow">Proposal</p>
-            <h1>{Presentation.kind_title(review.proposal.kind)}</h1>
+          <Core.page_header
+            eyebrow="Proposal"
+            title={Presentation.kind_title(review.proposal.kind)}
+          >
+            <:meta>
+              <div class="space-y-1.5 text-sm">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span class={Presentation.status_badge_class(review.proposal.status)}>
+                    {review.proposal.status}
+                  </span>
+                  <span :if={review.proposal.created_at} class="muted">
+                    opened
+                    <time datetime={DateTime.to_iso8601(review.proposal.created_at)}>
+                      {Presentation.format_time(review.proposal.created_at)}
+                    </time>
+                  </span>
+                  <span :if={review.proposal.decided_at} class="muted">
+                    decided
+                    <time datetime={DateTime.to_iso8601(review.proposal.decided_at)}>
+                      {Presentation.format_time(review.proposal.decided_at)}
+                    </time>
+                  </span>
+                </div>
+                <p class="muted">
+                  Proposed by {identity(review.proposer, @can_manage?)}
+                  <span :if={review.reviewer}>
+                    · Reviewed by {identity(review.reviewer, @can_manage?)}
+                  </span>
+                </p>
+                <p>
+                  <a class="link text-primary font-medium" href={~p"/proposals/#{review.proposal.token}"}>
+                    Public read-only link
+                  </a>
+                </p>
+              </div>
+            </:meta>
+            <:actions>
+              <Core.button navigate={~p"/p/#{@project.slug}/reviews"} variant={:outline} size={:sm}>
+                <Core.icon name="arrow-left" class="size-4" /> Reviews
+              </Core.button>
+            </:actions>
+          </Core.page_header>
 
-            <p class="node-meta">
-              <span class={Presentation.status_badge_class(review.proposal.status)}>
-                {review.proposal.status}
-              </span>
-              <span :if={review.proposal.created_at}>
-                opened
-                <time datetime={DateTime.to_iso8601(review.proposal.created_at)}>
-                  {Presentation.format_time(review.proposal.created_at)}
-                </time>
-              </span>
-              <span :if={review.proposal.decided_at}>
-                decided
-                <time datetime={DateTime.to_iso8601(review.proposal.decided_at)}>
-                  {Presentation.format_time(review.proposal.decided_at)}
-                </time>
-              </span>
-            </p>
-
-            <p class="node-meta">
-              <span>Proposed by {identity(review.proposer, @can_manage?)}</span>
-              <span :if={review.reviewer}>· Reviewed by {identity(review.reviewer, @can_manage?)}</span>
-            </p>
-
-            <p class="note">
-              <a class="button-link" href={~p"/proposals/#{review.proposal.token}"}>Public read-only link</a>
-            </p>
-          </header>
-
-          <section class="proposal-parents">
-            <h2>Parents</h2>
-
+          <Core.section_card title="Parents" class="proposal-parents">
             <ul :if={review.parents != []} class="file-tree">
-              <li :for={parent <- review.parents}>
-                <a class="file-row" href={~p"/p/#{@project.slug}/n/#{parent.id}"}>
+              <li :for={parent <- review.parents} class="space-y-1">
+                <a class="file-row hl" href={~p"/p/#{@project.slug}/n/#{parent.id}"}>
                   <span class="file-kind">node</span>
                   <span class="file-name">{redact_message(parent.message) || "(no message)"}</span>
                 </a>
-                <p class="node-meta">
+                <p class="muted flex flex-wrap items-center gap-2 px-3 pb-2 text-xs">
                   <span class="flag-badge">{Presentation.format_flags(parent.flags, parent.pinned)}</span>
                   <code>{String.slice(parent.git_commit_sha, 0, 12)}</code>
                 </p>
               </li>
             </ul>
 
-            <p :if={review.parents == []} class="note">No parent nodes are available.</p>
-          </section>
+            <p :if={review.parents == []} class="muted text-sm">No parent nodes are available.</p>
+          </Core.section_card>
 
-          <section class="proposal-result">
+          <Core.section_card class="proposal-result">
             <ProposalResult.result
               result={if review.isolated?, do: :isolated, else: review.result}
               audience={:review}
@@ -226,50 +248,53 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
               target_node={review.target_node}
             />
 
-            <div :if={review.integrity != :ok} class="callout callout-warning">
-              <p class="note">
+            <Core.callout :if={review.integrity != :ok} kind={:warning}>
+              <p>
                 The stored result could not be verified ({integrity_label(review.integrity)}), so it cannot be approved.
               </p>
-            </div>
-          </section>
+            </Core.callout>
+          </Core.section_card>
 
-          <section :if={@can_decide? and review.proposal.status == :pending} class="admin-controls">
-            <h2>Decision</h2>
-
+          <Core.section_card
+            :if={@can_decide? and review.proposal.status == :pending}
+            title="Decision"
+            class="space-y-3"
+          >
             <%= if approvable?(review) do %>
-              <button
-                type="button"
-                class="admin-button button-primary"
+              <Core.button
+                variant={:primary}
                 phx-click="approve"
                 phx-disable-with="Deciding…"
               >
                 Approve
-              </button>
+              </Core.button>
             <% else %>
-              <p class="note">{blocked_reason(review)}</p>
+              <p class="muted text-sm">{blocked_reason(review)}</p>
             <% end %>
 
-            <button
-              type="button"
-              class="admin-button button-danger"
+            <Core.button
+              variant={:error}
               phx-click="reject"
               phx-disable-with="Deciding…"
             >
               Reject
-            </button>
-          </section>
+            </Core.button>
+          </Core.section_card>
 
-          <section :if={review.proposal.status != :pending} class="proposal-result">
-            <h2>Decision</h2>
-            <p class="note">
+          <Core.section_card
+            :if={review.proposal.status != :pending}
+            title="Decision"
+            class="proposal-result"
+          >
+            <p class="muted text-sm">
               This proposal was {review.proposal.status}. Only pending proposals can be decided.
             </p>
             <p :if={review.result_node}>
-              <a class="button-link" href={~p"/p/#{@project.slug}/n/#{review.result_node.id}"}>
+              <a class="link text-primary font-medium" href={~p"/p/#{@project.slug}/n/#{review.result_node.id}"}>
                 View the {if review.proposal.kind == :meld, do: "meld", else: "promoted"} node
               </a>
             </p>
-          </section>
+          </Core.section_card>
         </.async_result>
       <% end %>
     </article>

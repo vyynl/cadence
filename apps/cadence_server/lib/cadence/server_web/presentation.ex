@@ -22,6 +22,21 @@ defmodule Cadence.ServerWeb.Presentation do
   def kind_title(_kind), do: "Proposal"
 
   @doc """
+  Whether a repository path is a Markdown document rendered as prose.
+
+  Covers the common Markdown extensions; raw code/text files stay line-numbered.
+  """
+  @spec markdown_file?(String.t()) :: boolean()
+  def markdown_file?(path) when is_binary(path) do
+    path
+    |> Path.extname()
+    |> String.downcase()
+    |> Kernel.in([".md", ".markdown", ".mdown", ".mkd", ".mdx"])
+  end
+
+  def markdown_file?(_path), do: false
+
+  @doc """
   Renders a node's flags with its pin state, e.g. `"in-progress · pinned"`.
   """
   @spec format_flags([atom()], boolean()) :: String.t()

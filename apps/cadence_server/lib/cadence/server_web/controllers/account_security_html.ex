@@ -7,6 +7,8 @@ defmodule Cadence.ServerWeb.AccountSecurityHTML do
 
   import Cadence.ServerWeb.Presentation, only: [format_time: 1]
 
+  alias Cadence.ServerWeb.Components.Core
+
   embed_templates "account_security_html/*"
 
   @doc "Human hint for a credential's client-supplied transports."

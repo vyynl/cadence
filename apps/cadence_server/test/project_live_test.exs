@@ -24,6 +24,8 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
         %{
           "README.md" => "# Functioning\n\nThis readme is safe.\n",
           "src/app.ex" => "defmodule Demo do\n  def run, do: :ok\nend\n",
+          "docs/guide.md" =>
+            "# Guide\n\nSome **bold** docs.\n\n```elixir\ndef run, do: :ok\n```\n",
           "logo.bin" => <<0, 1, 2>>,
           "large.txt" => String.duplicate("a", 5000)
         }
@@ -82,6 +84,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
     assert has_element?(view, "a[href='/p/demo/n/#{functioning.id}']")
     assert has_element?(view, "div#node-pane-#{functioning.id}-node-[phx-update=replace]")
     assert has_element?(view, "section.repo-panel.reveal")
+    assert has_element?(view, ~s(section.repo-panel[data-local-vt-target="project-pane"]))
     assert html =~ "--pane-delay:"
     assert html =~ "README.md"
     assert html =~ "src"
@@ -109,6 +112,24 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
              view,
              "div#node-pane-#{functioning.id}-blob-src-app-ex[phx-update=replace]"
            )
+  end
+
+  test "renders clicked Markdown files with the same safe Markdown renderer", %{
+    conn: conn,
+    functioning: functioning
+  } do
+    {:ok, view, _html} = live(conn, "/p/demo")
+
+    html = render_patch(view, "/p/demo/n/#{functioning.id}/blob/docs/guide.md")
+
+    assert html =~ ~s(class="markdown markdown-body file-markdown")
+    assert html =~ "<h2>Guide</h2>"
+    assert html =~ "<strong>bold</strong>"
+    assert html =~ ~s(class="lumis)
+    assert html =~ "light-dark("
+    assert html =~ "l-line"
+    refute html =~ "line-number"
+    refute html =~ "file-lines-mono"
   end
 
   test "renders canonical metadata for project and tree URLs", %{
@@ -821,6 +842,24 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
     assert html =~ "ok"
   end
 
+  test "does not render raw HTML from a clicked Markdown file", %{conn: conn} do
+    project = insert_project("xss-md-file-project")
+
+    node =
+      insert_node(project, %{message: "xss md file node"}, %{
+        "README.md" => "# Clean\n",
+        "docs/unsafe.md" => "ok\n<script>alert('xss')</script>\n[x](javascript:alert(1))\n"
+      })
+
+    {:ok, view, _html} = live(conn, "/p/xss-md-file-project")
+    html = render_patch(view, "/p/xss-md-file-project/n/#{node.id}/blob/docs/unsafe.md")
+
+    refute html =~ "<script>alert"
+    refute html =~ "javascript:"
+    assert html =~ "Rendered Markdown file"
+    assert html =~ "ok"
+  end
+
   describe "authenticated controls" do
     setup do
       owner = seed_user("owner@example.com", "Owner")
@@ -1020,10 +1059,10 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
       project = insert_project("dag-no-cap")
       insert_bare_nodes(project, 2)
 
-      {:ok, _view, html} = live(conn, "/p/dag-no-cap")
+      {:ok, view, html} = live(conn, "/p/dag-no-cap")
 
       refute html =~ "Showing the newest"
-      refute html =~ "/p/dag-no-cap/history"
+      refute has_element?(view, "a", "Browse the full history")
     end
 
     test "skips the intro above dag_intro_max_nodes", %{conn: conn} do
@@ -1264,17 +1303,22 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
     assert html_response(conn, 404) =~ "Page not found"
   end
 
-  test "serves the LiveView browser assets", %{conn: conn} do
-    assert conn |> get("/assets/vendor/phoenix.min.js") |> response(200) =~ "Phoenix"
-
-    assert conn |> get("/assets/vendor/phoenix_live_view.min.js") |> response(200) =~
-             "LiveView"
-
+  test "serves the compiled browser assets", %{conn: conn} do
+    # Phoenix and LiveView are bundled by esbuild from umbrella deps; the old
+    # vendor plugs are gone.
     assert conn |> get("/assets/js/app.js") |> response(200) =~ "LiveSocket"
+    assert conn |> get("/assets/js/theme.js") |> response(200) =~ "cadence:theme"
+    assert conn |> get("/assets/js/passkeys.js") |> response(200) =~ "passkeys"
 
     css = conn |> get("/assets/css/app.css") |> response(200)
+    assert css =~ "--color-base-100"
     assert css =~ ".project-home"
     assert css =~ ".dag-rail"
+
+    # Normal pages load the early theme initializer; token pages do not (their
+    # script-free assertion lives in token_controller_flow_test).
+    html = conn |> get("/sign-in") |> html_response(200)
+    assert html =~ ~s(src="/assets/js/theme.js")
   end
 
   defp put_config(key, value) do

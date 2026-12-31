@@ -12,7 +12,7 @@ defmodule Cadence.ServerWeb.ProjectLive do
 
   use Cadence.ServerWeb, :live_view
 
-  alias Cadence.ServerWeb.Components.{DAG, NodePane}
+  alias Cadence.ServerWeb.Components.{Core, DAG, NodePane}
   alias Cadence.ServerWeb.ProjectPane
 
   @impl true
@@ -85,52 +85,50 @@ defmodule Cadence.ServerWeb.ProjectLive do
     ~H"""
     <%= if @not_found do %>
       <article>
-        <p class="eyebrow">404</p>
-        <h1>Project not found</h1>
-        <p class="note">There is no project at this address.</p>
-        <p><a class="button-link" href="/">Back to Cadence</a></p>
+        <Core.page_header
+          eyebrow="404"
+          title="Project not found"
+          subtitle="There is no project at this address."
+        >
+          <:actions>
+            <Core.button href="/" variant={:outline} size={:sm}>
+              <Core.icon name="arrow-left" class="size-4" /> Back to Cadence
+            </Core.button>
+          </:actions>
+        </Core.page_header>
       </article>
     <% else %>
-      <article>
-        <header class="project-header">
-          <p class="eyebrow">Project</p>
-          <h1>{@project.name}</h1>
-          <p class="slug">/{@project.slug}</p>
-          <p :if={@imported?} class="project-imported">
-            <span class="flag-badge">imported</span>
-          </p>
+      <article class="space-y-5">
+        <Core.page_header eyebrow="Project" title={@project.name}>
+          <:meta>
+            <div class="flex flex-wrap items-center gap-2 text-sm">
+              <span class="muted">/{@project.slug}</span>
+              <span :if={@imported?} class="flag-badge">imported</span>
+            </div>
+          </:meta>
+        </Core.page_header>
 
-          <p :if={@membership} class="project-nav">
-            <.link class="button-link" navigate={~p"/p/#{@project.slug}/reviews"}>Reviews</.link>
-            <.link
-              :if={@actions_enabled?}
-              class="button-link"
-              navigate={~p"/p/#{@project.slug}/runs"}
-            >
-              Runs
-            </.link>
-          </p>
-
-          <details :if={@members} class="members-panel">
-            <summary>Members ({length(@members)})</summary>
-            <ul>
-              <li :for={%{membership: membership, user: user} <- @members}>
-                <span>{member_name(user, membership.user_id)}</span>
-                <span class="role-badge">{membership.role}</span>
-                <span :if={membership.approver} class="note">approver</span>
-              </li>
-            </ul>
-          </details>
-        </header>
+        <details :if={@members} class="members-panel section-card">
+          <summary>Members ({length(@members)})</summary>
+          <ul>
+            <li :for={%{membership: membership, user: user} <- @members}>
+              <span>{member_name(user, membership.user_id)}</span>
+              <span class="role-badge">{membership.role}</span>
+              <span :if={membership.approver} class="muted text-xs">approver</span>
+            </li>
+          </ul>
+        </details>
 
         <div class="project-home">
           <div class="dag-rail">
-            <p :if={@node_total > @dag_layout.count} class="note">
-              Showing the newest {@dag_layout.count} of {@node_total} commits.
-              <.link class="button-link" navigate={~p"/p/#{@project.slug}/history"}>
-                Browse the full history
-              </.link>
-            </p>
+            <Core.callout :if={@node_total > @dag_layout.count} kind={:note}>
+              <p>
+                Showing the newest {@dag_layout.count} of {@node_total} commits.
+                <.link class="link text-primary font-medium" navigate={~p"/p/#{@project.slug}/history"}>
+                  Browse the full history
+                </.link>
+              </p>
+            </Core.callout>
 
             <DAG.dag
               layout={@dag_layout}
@@ -153,6 +151,7 @@ defmodule Cadence.ServerWeb.ProjectLive do
             current_path={@current_path}
             tree={@tree}
             file={@file}
+            file_html={@file_html}
             readme_html={@readme_html}
             readme_name={@readme_name}
             readme_redacted?={@readme_redacted?}

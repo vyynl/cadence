@@ -1,0 +1,3504 @@
+@import "tailwindcss" source(none);
+@source "../css";
+@source "../js";
+@source "../../lib/cadence/server_web";
+
+/* ---------------------------------------------------------------------------
+   Cadence, archival drafting ledger
+   Neutral gray paper and graphite ink, one ink-cobalt signal accent, clean
+   sans UI and headings, and Cascadia Mono reserved for Markdown code and
+   direct non-Markdown repository file views. Flat cards, hairline rules and
+   soft lift. Semantic flag/status colors stay dedicated tokens (spec §7.3).
+   --------------------------------------------------------------------------- */
+
+@plugin "../vendor/daisyui" {
+  themes: false;
+}
+
+@plugin "../vendor/daisyui-theme" {
+  name: "light";
+  default: true;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: oklch(97% 0.003 260);
+  --color-base-200: oklch(94% 0.004 260);
+  --color-base-300: oklch(87% 0.006 260);
+  --color-base-content: oklch(23% 0.01 260);
+  --color-primary: oklch(45% 0.115 255);
+  --color-primary-content: oklch(98.5% 0.004 250);
+  --color-secondary: oklch(40% 0.012 260);
+  --color-secondary-content: oklch(97% 0.004 260);
+  --color-accent: oklch(45% 0.115 255);
+  --color-accent-content: oklch(98.5% 0.004 250);
+  --color-neutral: oklch(32% 0.012 260);
+  --color-neutral-content: oklch(97% 0.004 260);
+  --color-info: oklch(48% 0.09 245);
+  --color-info-content: oklch(98% 0.008 245);
+  --color-success: oklch(43% 0.085 150);
+  --color-success-content: oklch(98% 0.012 150);
+  --color-warning: oklch(55% 0.11 70);
+  --color-warning-content: oklch(99% 0.01 80);
+  --color-error: oklch(47% 0.16 28);
+  --color-error-content: oklch(98.5% 0.012 25);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "../vendor/daisyui-theme" {
+  name: "dark";
+  default: false;
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: oklch(20% 0.004 260);
+  --color-base-200: oklch(24% 0.005 260);
+  --color-base-300: oklch(31% 0.007 260);
+  --color-base-content: oklch(93% 0.004 260);
+  --color-primary: oklch(72% 0.1 250);
+  --color-primary-content: oklch(18% 0.015 250);
+  --color-secondary: oklch(78% 0.008 260);
+  --color-secondary-content: oklch(24% 0.006 260);
+  --color-accent: oklch(72% 0.1 250);
+  --color-accent-content: oklch(18% 0.015 250);
+  --color-neutral: oklch(37% 0.008 260);
+  --color-neutral-content: oklch(95% 0.004 260);
+  --color-info: oklch(72% 0.09 245);
+  --color-info-content: oklch(20% 0.02 245);
+  --color-success: oklch(70% 0.09 150);
+  --color-success-content: oklch(20% 0.02 150);
+  --color-warning: oklch(78% 0.1 75);
+  --color-warning-content: oklch(22% 0.03 75);
+  --color-error: oklch(70% 0.15 28);
+  --color-error-content: oklch(20% 0.03 28);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@theme {
+  /* Clean sans typography for the UI, headings, and prose. Cascadia Mono is
+     reserved for Markdown code and direct non-Markdown repo file views. */
+  --font-sans:
+    "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    "Cascadia Mono", "Cascadia Code", "Cascadia", ui-monospace, SFMono-Regular,
+    Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+  --container-reading: 42rem;
+  --container-wide: 90rem;
+}
+
+@custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);
+@custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
+@custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+[data-phx-session],
+[data-phx-teleported-src] {
+  display: contents;
+}
+
+@layer base {
+  :root {
+    --motion-fast: 200ms;
+    --motion-base: 320ms;
+    --motion-slow: 480ms;
+    --ease-standard: cubic-bezier(0.25, 0.8, 0.25, 1);
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-in: cubic-bezier(0.4, 0, 0.2, 1);
+    --page-bloom-duration: 700ms;
+    --page-bloom-ease: cubic-bezier(0.65, 0, 0.35, 1);
+
+    --hl-hover: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+    --hl-selected: color-mix(in oklab, var(--color-primary) 14%, transparent);
+    --hl-ring: color-mix(in oklab, var(--color-primary) 42%, transparent);
+    --surface-hover: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+    --surface-border: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+
+  /* Semantic tokens. AA contrast measured on base-100 / base-200:
+     light: approved-text 7.41/6.77, pending+high-text 6.94/6.35,
+     rejected+critical-text 7.41/6.77, imported-text 7.42/6.79,
+     pinned-text 8.23/7.53, muted 7.76/7.10;
+     dark: approved 7.69/6.99, pending+high 8.95/8.13,
+     rejected+critical 5.83/5.29, imported 8.40/7.63, pinned 6.98/6.34,
+     muted 7.30/6.63. Re-derive if the palette changes. */
+  :root,
+  [data-theme="light"] {
+    --bg: var(--color-base-100);
+    --fg: var(--color-base-content);
+    --muted: oklch(42% 0.01 260);
+    --line: var(--color-base-300);
+    --accent: var(--color-primary);
+    --surface: var(--color-base-100);
+    --surface-2: var(--color-base-200);
+    --shadow:
+      0 1px 2px color-mix(in oklab, var(--color-base-content) 8%, transparent),
+      0 8px 24px color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    --functioning: oklch(54% 0.13 150);
+    --in-progress: oklch(62% 0.13 75);
+    --broken: oklch(54% 0.18 28);
+    --sandbox: oklch(55% 0.04 260);
+    --imported: oklch(54% 0.09 210);
+    --pinned: oklch(52% 0.15 300);
+    --severity-critical: var(--broken);
+    --severity-high: var(--in-progress);
+    --status-pending: var(--in-progress);
+    --status-approved: var(--functioning);
+    --status-rejected: var(--broken);
+    --severity-critical-text: oklch(45% 0.16 28);
+    --severity-high-text: oklch(45% 0.1 75);
+    --status-pending-text: oklch(45% 0.1 75);
+    --status-approved-text: oklch(42% 0.1 150);
+    --status-rejected-text: oklch(45% 0.16 28);
+    --imported-text: oklch(42% 0.08 210);
+    --pinned-text: oklch(42% 0.13 300);
+  }
+
+  [data-theme="dark"] {
+    --bg: var(--color-base-100);
+    --fg: var(--color-base-content);
+    --muted: oklch(72% 0.008 260);
+    --line: var(--color-base-300);
+    --accent: var(--color-primary);
+    --surface: var(--color-base-100);
+    --surface-2: var(--color-base-200);
+    --shadow:
+      0 1px 2px color-mix(in oklab, #000 35%, transparent),
+      0 8px 24px color-mix(in oklab, #000 30%, transparent);
+    --functioning: oklch(72% 0.13 150);
+    --in-progress: oklch(78% 0.12 80);
+    --broken: oklch(68% 0.17 28);
+    --sandbox: oklch(72% 0.04 260);
+    --imported: oklch(75% 0.09 210);
+    --pinned: oklch(72% 0.13 300);
+    --severity-critical: var(--broken);
+    --severity-high: var(--in-progress);
+    --status-pending: var(--in-progress);
+    --status-approved: var(--functioning);
+    --status-rejected: var(--broken);
+    --severity-critical-text: var(--broken);
+    --severity-high-text: var(--in-progress);
+    --status-pending-text: var(--in-progress);
+    --status-approved-text: var(--functioning);
+    --status-rejected-text: var(--broken);
+    --imported-text: var(--imported);
+    --pinned-text: var(--pinned);
+  }
+
+  /* Token pages load no script and set no data-theme; follow the OS. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      --bg: var(--color-base-100);
+      --fg: var(--color-base-content);
+      --muted: oklch(72% 0.008 260);
+      --line: var(--color-base-300);
+      --accent: var(--color-primary);
+      --surface: var(--color-base-100);
+      --surface-2: var(--color-base-200);
+      --shadow:
+        0 1px 2px color-mix(in oklab, #000 35%, transparent),
+        0 8px 24px color-mix(in oklab, #000 30%, transparent);
+      --functioning: oklch(72% 0.13 150);
+      --in-progress: oklch(78% 0.12 80);
+      --broken: oklch(68% 0.17 28);
+      --sandbox: oklch(72% 0.04 260);
+      --imported: oklch(75% 0.09 210);
+      --pinned: oklch(72% 0.13 300);
+      --severity-critical: var(--broken);
+      --severity-high: var(--in-progress);
+      --status-pending: var(--in-progress);
+      --status-approved: var(--functioning);
+      --status-rejected: var(--broken);
+      --severity-critical-text: var(--broken);
+      --severity-high-text: var(--in-progress);
+      --status-pending-text: var(--in-progress);
+      --status-approved-text: var(--functioning);
+      --status-rejected-text: var(--broken);
+      --imported-text: var(--imported);
+      --pinned-text: var(--pinned);
+    }
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
+    scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+    background-color: var(--color-base-100);
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    font-family: var(--font-sans);
+    overflow-x: clip;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: inherit;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    letter-spacing: -0.012em;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--hl-ring);
+  }
+
+  a:hover,
+  a:focus-visible,
+  summary:hover,
+  .link:hover,
+  .link-hover:hover {
+    text-decoration-line: none;
+  }
+
+  .link {
+    text-decoration-line: none;
+  }
+
+  :where(input, select, textarea):focus-visible {
+    box-shadow: none;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-primary) 22%, transparent);
+  }
+
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  fieldset {
+    min-width: 0;
+  }
+}
+
+@layer components {
+  /* Page containers. Reading pages stay narrow; tables and DAG use wide. */
+  .page {
+    width: 100%;
+    max-width: var(--container-wide);
+    margin-inline: auto;
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+
+  .page-reading {
+    width: 100%;
+    max-width: var(--container-reading);
+    margin-inline: auto;
+  }
+
+  @media (min-width: 640px) {
+    .page {
+      padding-left: max(1.5rem, env(safe-area-inset-left));
+      padding-right: max(1.5rem, env(safe-area-inset-right));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .page {
+      padding-left: max(2rem, env(safe-area-inset-left));
+      padding-right: max(2rem, env(safe-area-inset-right));
+    }
+  }
+
+  .app-header {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .app-main {
+    padding-top: 1.5rem;
+    padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+  }
+
+  @media (min-width: 640px) {
+    .app-main {
+      padding-top: 2rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .app-main {
+      padding-top: 2rem;
+      padding-bottom: 3rem;
+    }
+  }
+
+  /* Index card: the only elevated surface in the system. */
+  .index-card,
+  .card-surface {
+    background-color: var(--color-base-100);
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--color-base-content) 6%, transparent);
+    transition:
+      border-color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard);
+  }
+
+  .section-card {
+    background-color: var(--color-base-100);
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--color-base-content) 6%, transparent);
+    padding: 1.25rem;
+    transition:
+      border-color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard);
+  }
+
+  @media (min-width: 640px) {
+    .section-card {
+      padding: 1.5rem;
+    }
+  }
+
+  .index-card-flat {
+    background-color: var(--color-base-200);
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+  }
+
+  .section-accent {
+    border-left: 4px solid color-mix(in oklab, var(--section-accent, var(--color-primary)) 55%, transparent);
+  }
+
+  .section-accent-primary {
+    --section-accent: var(--color-primary);
+  }
+
+  .section-accent-accent {
+    --section-accent: var(--color-accent);
+  }
+
+  .section-accent-secondary {
+    --section-accent: var(--color-secondary);
+  }
+
+  .eyebrow {
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+
+  .hairline {
+    border-color: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+
+  .display-xl {
+    font-family: var(--font-sans);
+    font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.5rem);
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+  }
+
+  .display-lg {
+    font-family: var(--font-sans);
+    font-size: clamp(1.4rem, 1.15rem + 0.8vw, 1.85rem);
+    line-height: 1.18;
+    letter-spacing: -0.015em;
+  }
+
+  .page-header {
+    margin-bottom: 1.5rem;
+  }
+
+  .page-header h1 {
+    margin: 0;
+  }
+
+  /* Top navigation, tabs, and bottom navigation. */
+  .top-nav {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+  }
+
+  .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: var(--radius-field);
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+    transition:
+      color var(--motion-fast) var(--ease-standard),
+      outline-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .nav-link:hover {
+    color: var(--color-base-content);
+  }
+
+  .nav-link[aria-current="page"] {
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+
+  .tab-link {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    min-height: 3.5rem;
+    padding: 0.35rem 0.25rem;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    color: color-mix(in oklab, var(--color-base-content) 64%, transparent);
+    transition: color var(--motion-fast) var(--ease-standard);
+  }
+
+  .tab-link[aria-current="page"] {
+    color: var(--color-primary);
+  }
+
+  .tab-link[aria-current="page"] .tab-icon {
+    background-color: var(--hl-selected);
+  }
+
+  .tab-icon {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 1.75rem;
+    border-radius: 999px;
+  }
+
+  .bottom-nav {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .theme-toggle {
+    width: fit-content;
+  }
+
+  .theme-toggle [aria-pressed="true"] {
+    color: var(--color-primary);
+  }
+
+  .more-drawer-panel {
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+    transition: transform var(--motion-base) var(--ease-out);
+  }
+
+  /* -------------------------------------------------------------------------
+     Shared highlight surfaces
+     One pseudo-element rule paints hover, active, focus and selected states.
+     ui_polish.js sets the origin and a set-speed duration from the pointer;
+     keyboard focus falls back to the element center.
+     ------------------------------------------------------------------------- */
+  :is(.hl, .btn, .nav-link, .tab-link, .chip, .row-highlight, .project-card,
+    .ledger-row, .history-row, .review-row, .run-row, .proposal-row, .public-link, .action-card) {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    --hl-origin-x: 50%;
+    --hl-origin-y: 50%;
+    --hl-radius: 150%;
+    --hl-duration: var(--motion-base);
+    --hl-color: var(--hl-hover);
+  }
+
+  :is(.hl, .btn, .nav-link, .tab-link, .chip, .row-highlight, .project-card,
+    .ledger-row, .history-row, .review-row, .run-row, .proposal-row, .public-link, .action-card)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--hl-color);
+    opacity: 0;
+    pointer-events: none;
+    clip-path: circle(0px at var(--hl-origin-x) var(--hl-origin-y));
+    transition: opacity var(--motion-base) var(--ease-standard);
+    will-change: clip-path, opacity;
+    backface-visibility: hidden;
+  }
+
+  :is(.hl, .btn, .nav-link, .tab-link, .chip, .row-highlight, .project-card,
+    .ledger-row, .history-row, .review-row, .run-row, .proposal-row, .public-link, .action-card):is(:hover, :focus-visible):not(:disabled)::before {
+    background: var(--hl-color);
+    opacity: 1;
+    animation: cadence-hl-expand var(--hl-duration) var(--ease-out) both;
+  }
+
+  :is(.hl, .btn, .nav-link, .tab-link, .chip, .row-highlight, .project-card,
+    .ledger-row, .history-row, .review-row, .run-row, .proposal-row, .public-link, .action-card):active:not(:disabled)::before {
+    background: var(--hl-selected);
+    opacity: 1;
+    animation: cadence-hl-expand var(--hl-duration) var(--ease-out) both;
+  }
+
+  :is(.hl, .btn, .nav-link, .tab-link, .chip, .row-highlight, .project-card,
+    .ledger-row, .history-row, .review-row, .run-row, .proposal-row, .public-link, .action-card):is(
+      [aria-pressed="true"],
+      [aria-current="page"],
+      [aria-selected="true"],
+      .btn-active,
+      .is-selected
+    ):not(:disabled)::before {
+    background: var(--hl-selected);
+    opacity: 1;
+    clip-path: circle(var(--hl-radius) at var(--hl-origin-x) var(--hl-origin-y));
+    animation: cadence-hl-expand var(--hl-duration, var(--motion-base)) var(--ease-out) both;
+  }
+
+  .btn-primary {
+    --hl-hover: color-mix(in oklab, var(--color-primary-content) 12%, transparent);
+    --hl-selected: color-mix(in oklab, var(--color-primary-content) 16%, transparent);
+  }
+
+  .btn-error {
+    --hl-hover: color-mix(in oklab, var(--color-error-content) 12%, transparent);
+    --hl-selected: color-mix(in oklab, var(--color-error-content) 16%, transparent);
+  }
+
+  @keyframes cadence-hl-expand {
+    from {
+      clip-path: circle(0px at var(--hl-origin-x) var(--hl-origin-y));
+    }
+    to {
+      clip-path: circle(var(--hl-radius) at var(--hl-origin-x) var(--hl-origin-y));
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     Buttons and form rhythm
+     DaisyUI supplies the variants; these rules keep Cadence's spacing, lift,
+     and focus behavior consistent across the app.
+     ------------------------------------------------------------------------- */
+  .btn {
+    width: fit-content;
+    max-width: 100%;
+    gap: 0.4rem;
+    font-weight: 600;
+    border-radius: var(--radius-field);
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    transition-property: background-color, border-color, color, box-shadow, filter, transform, opacity !important;
+    transition-duration: var(--motion-fast) !important;
+    transition-timing-function: var(--ease-standard) !important;
+    will-change: transform;
+  }
+
+  .btn svg {
+    flex: 0 0 auto;
+    transition: transform var(--motion-fast) var(--ease-out);
+  }
+
+  .btn:not(:disabled):not([aria-disabled="true"]):not(.phx-click-loading):not(.phx-submit-loading):hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+
+  .btn:not(:disabled):not([aria-disabled="true"]):not(.phx-click-loading):not(.phx-submit-loading):active {
+    transform: translateY(1px) scale(0.995);
+    box-shadow: 0 1px 3px color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn.phx-click-loading,
+  .btn.phx-submit-loading {
+    opacity: 0.65;
+    filter: saturate(0.85);
+    cursor: progress;
+    pointer-events: none;
+  }
+
+  .btn.btn-active,
+  .btn[aria-pressed="true"]:not(.btn-primary):not(.btn-success),
+  .btn[aria-selected="true"] {
+    background-color: transparent;
+    border-color: color-mix(in oklab, var(--color-primary) 32%, var(--color-base-300));
+    color: var(--color-primary);
+  }
+
+  .btn.btn-ghost.text-error,
+  .btn.btn-ghost.btn-error {
+    color: var(--color-error);
+  }
+
+  .btn.btn-ghost.text-error:hover,
+  .btn.btn-ghost.btn-error:hover {
+    background-color: color-mix(in oklab, var(--color-error) 12%, transparent);
+  }
+
+  .btn.btn-outline.text-error,
+  .btn.btn-outline.btn-error {
+    border-color: color-mix(in oklab, var(--color-error) 45%, transparent);
+    color: var(--color-error);
+  }
+
+  .btn.btn-outline.text-error:hover,
+  .btn.btn-outline.btn-error:hover {
+    background-color: color-mix(in oklab, var(--color-error) 12%, transparent);
+    color: var(--color-error);
+  }
+
+  .form-control {
+    gap: 0.35rem;
+  }
+
+  .label-text {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+  }
+
+  .input,
+  .select,
+  .textarea,
+  .file-input {
+    border-color: color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    transition:
+      border-color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard),
+      background-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .input:focus,
+  .select:focus,
+  .textarea:focus,
+  .file-input:focus {
+    border-color: var(--color-primary);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .field-label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: color-mix(in oklab, var(--color-base-content) 82%, transparent);
+  }
+
+  .field-hint {
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .field-error {
+    font-size: 0.8rem;
+    color: var(--severity-critical-text);
+  }
+
+  .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    border-top: 1px solid var(--surface-border);
+    padding-top: 0.75rem;
+  }
+
+  .form-actions-split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    border-top: 1px solid var(--surface-border);
+    padding-top: 0.75rem;
+  }
+
+  .qr-frame {
+    overflow: hidden;
+    border-radius: var(--radius-box);
+    background-color: #ffffff;
+    padding: 0.75rem;
+  }
+
+  .qr-code {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2rem;
+    padding: 0.2rem 0.7rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: 999px;
+    background-color: var(--color-base-200);
+    font-size: 0.8125rem;
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+    transition:
+      border-color var(--motion-fast) var(--ease-standard),
+      color var(--motion-fast) var(--ease-standard);
+  }
+
+  .chip:hover {
+    color: var(--color-base-content);
+  }
+
+  .chip[aria-pressed="true"],
+  .chip.is-selected {
+    border-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-base-300));
+    color: var(--color-primary);
+    box-shadow: 0 0 0 2px var(--hl-ring);
+  }
+
+  /* Semantic badges: colors always pair with a text label or symbol. */
+  .status-badge {
+    text-transform: lowercase;
+  }
+
+  .status-badge.status-pending {
+    border-color: var(--status-pending);
+    color: var(--status-pending-text);
+  }
+
+  .status-badge.status-approved {
+    border-color: var(--status-approved);
+    color: var(--status-approved-text);
+  }
+
+  .status-badge.status-rejected {
+    border-color: var(--status-rejected);
+    color: var(--status-rejected-text);
+  }
+
+  .severity-badge {
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .severity-badge.severity-critical {
+    border-color: var(--severity-critical);
+    background: color-mix(in srgb, var(--severity-critical) 12%, transparent);
+    color: var(--severity-critical-text);
+  }
+
+  .severity-badge.severity-critical::before {
+    content: "!";
+    display: inline-flex;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: var(--severity-critical);
+    color: var(--bg);
+    font-size: 0.7rem;
+    line-height: 1;
+  }
+
+  .severity-badge.severity-high {
+    border-color: var(--severity-high);
+    background: color-mix(in srgb, var(--severity-high) 10%, transparent);
+    color: var(--severity-high-text);
+  }
+
+  .docs-badge {
+    text-transform: lowercase;
+    text-decoration: none;
+  }
+
+  .docs-badge.docs-current {
+    border-color: var(--status-approved);
+    color: var(--status-approved-text);
+  }
+
+  .docs-badge.docs-pending {
+    border-color: var(--status-pending);
+    color: var(--status-pending-text);
+  }
+
+  .docs-badge.docs-skipped {
+    color: var(--muted);
+  }
+
+  .file-status {
+    font-weight: 600;
+  }
+
+  .file-status-added {
+    color: var(--status-approved-text);
+  }
+
+  .file-status-modified {
+    color: var(--status-pending-text);
+  }
+
+  .file-status-deleted {
+    color: var(--status-rejected-text);
+  }
+
+  /* Callouts: flat tinted surfaces with a hairline accent. */
+  .callout {
+    border: 1px solid var(--color-base-300);
+    border-left: 4px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-200);
+    padding: 0.9rem 1rem;
+    color: var(--color-base-content);
+  }
+
+  .callout h2,
+  .callout h3 {
+    margin: 0 0 0.25rem;
+    font-size: 1rem;
+  }
+
+  .callout p {
+    margin: 0;
+  }
+
+  .callout .note {
+    margin-top: 0.35rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .callout-note {
+    border-left-color: var(--color-info);
+    background-color: color-mix(in oklab, var(--color-info) 8%, var(--color-base-100));
+  }
+
+  .callout-warning,
+  .callout-protected {
+    border-left-color: var(--color-warning);
+    background-color: color-mix(in oklab, var(--color-warning) 9%, var(--color-base-100));
+  }
+
+  .callout-error,
+  .callout-danger {
+    border-left-color: var(--color-error);
+    background-color: color-mix(in oklab, var(--color-error) 8%, var(--color-base-100));
+  }
+
+  .callout-success {
+    border-left-color: var(--color-success);
+    background-color: color-mix(in oklab, var(--color-success) 8%, var(--color-base-100));
+  }
+
+  /* Flash toasts. The progress bar matches the client auto-hide window. */
+  .flash-stack {
+    position: fixed;
+    inset-inline: 0;
+    bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline: 1rem;
+    pointer-events: none;
+  }
+
+  @media (min-width: 1024px) {
+    .flash-stack {
+      bottom: auto;
+      top: 1rem;
+      align-items: flex-end;
+      padding-inline: 1.5rem;
+    }
+  }
+
+  .flash {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    width: min(28rem, 100%);
+    overflow: hidden;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    padding: 0.75rem 0.9rem;
+    color: var(--color-base-content);
+    box-shadow: 0 8px 24px color-mix(in oklab, var(--color-base-content) 14%, transparent);
+    pointer-events: auto;
+  }
+
+  .flash-info {
+    border-color: color-mix(in oklab, var(--color-info) 40%, var(--color-base-300));
+  }
+
+  .flash-error {
+    border-color: color-mix(in oklab, var(--color-error) 45%, var(--color-base-300));
+    color: var(--severity-critical-text);
+  }
+
+  .flash-content {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+
+  .flash-close {
+    display: inline-grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: 0 0 auto;
+    border-radius: var(--radius-field);
+    color: inherit;
+    opacity: 0.7;
+  }
+
+  .flash-close:hover,
+  .flash-close:focus-visible {
+    opacity: 1;
+    background-color: var(--surface-hover);
+  }
+
+  .flash-progress {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 3px;
+    background: currentColor;
+    opacity: 0.42;
+    transform-origin: left;
+    animation: cadence-flash-countdown var(--flash-duration, 6000ms) linear forwards;
+  }
+
+  .flash-auto-hide:hover .flash-progress,
+  .flash-auto-hide:focus-within .flash-progress {
+    animation-play-state: paused;
+  }
+
+  @keyframes cadence-flash-countdown {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+
+  /* Public portfolio: project spotlight, tools, and project cards. */
+  .portfolio-page {
+    max-width: 86rem;
+  }
+
+  .portfolio-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+    padding-bottom: 0.9rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+
+  .portfolio-header .eyebrow {
+    margin-bottom: 0.2rem;
+  }
+
+  .portfolio-header h1 {
+    margin: 0;
+  }
+
+  .portfolio-header-lede {
+    max-width: 38rem;
+    margin: 0.35rem 0 0;
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+
+  .portfolio-header-meta {
+    margin: 0;
+  }
+
+  .portfolio-spotlight {
+    position: relative;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background:
+      radial-gradient(
+        circle at 88% 8%,
+        color-mix(in oklab, var(--color-primary) 12%, transparent),
+        transparent 44%
+      ),
+      linear-gradient(
+        color-mix(in oklab, var(--color-base-content) 4%, transparent) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--color-base-content) 4%, transparent) 1px,
+        transparent 1px
+      ),
+      var(--color-base-100);
+    background-size:
+      auto,
+      28px 28px,
+      28px 28px,
+      auto;
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--color-base-content) 6%, transparent);
+    overflow: hidden;
+  }
+
+  .spotlight-top {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.9rem 1.25rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    background-color: color-mix(in oklab, var(--color-base-100) 78%, transparent);
+  }
+
+  .spotlight-top .eyebrow {
+    margin: 0;
+  }
+
+  .spotlight-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .spotlight-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    max-width: 100%;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 550;
+    line-height: 1.35;
+    text-decoration: none;
+    transition:
+      color var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard),
+      background-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .spotlight-tab:hover {
+    color: var(--color-base-content);
+  }
+
+  .spotlight-tab.is-selected {
+    border-color: color-mix(in oklab, var(--color-primary) 36%, var(--color-base-300));
+    color: var(--color-primary);
+  }
+
+  .spotlight-tab-dot,
+  .spotlight-status-dot,
+  .project-card-flag {
+    width: 0.45rem;
+    height: 0.45rem;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background-color: var(--muted);
+  }
+
+  :is(.spotlight-tab-dot, .spotlight-status-dot, .project-card-flag).flag-functioning {
+    background-color: var(--functioning);
+  }
+
+  :is(.spotlight-tab-dot, .spotlight-status-dot, .project-card-flag).flag-in-progress {
+    background-color: var(--in-progress);
+  }
+
+  :is(.spotlight-tab-dot, .spotlight-status-dot, .project-card-flag).flag-broken {
+    background-color: var(--broken);
+  }
+
+  :is(.spotlight-tab-dot, .spotlight-status-dot, .project-card-flag).flag-sandbox {
+    background-color: var(--sandbox);
+  }
+
+  :is(.spotlight-tab-dot, .spotlight-status-dot, .project-card-flag).flag-imported {
+    background-color: var(--imported);
+  }
+
+  .spotlight-body {
+    display: grid;
+    gap: 1.25rem;
+    padding: clamp(1.15rem, 2.2vw, 1.85rem);
+  }
+
+  @media (min-width: 900px) {
+    .spotlight-body {
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+      align-items: center;
+    }
+  }
+
+  .spotlight-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .spotlight-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .spotlight-title {
+    margin: 0;
+    font-size: clamp(1.6rem, 1.3rem + 1vw, 2.25rem);
+    line-height: 1.1;
+    letter-spacing: -0.015em;
+    overflow-wrap: anywhere;
+  }
+
+  .spotlight-title a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .spotlight-title a:hover,
+  .spotlight-title a:focus-visible {
+    color: var(--color-primary);
+  }
+
+  .spotlight-slug {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+
+  .spotlight-latest {
+    margin-top: 0.35rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-field);
+    background-color: color-mix(in oklab, var(--color-base-100) 76%, transparent);
+  }
+
+  .spotlight-latest-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .spotlight-latest-message {
+    margin: 0.3rem 0 0;
+    color: var(--color-base-content);
+    font-size: 1rem;
+    font-weight: 550;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .spotlight-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0.65rem 0 0;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: var(--radius-field);
+    background-color: color-mix(in oklab, var(--color-base-100) 78%, transparent);
+    overflow: hidden;
+  }
+
+  .spotlight-stats > div {
+    min-width: 0;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .spotlight-stats > div + div {
+    border-left: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+
+  .spotlight-stats dt {
+    margin-bottom: 0.25rem;
+  }
+
+  .spotlight-stats dd {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .spotlight-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    margin-top: 0.8rem;
+  }
+
+  .spotlight-chart-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.9rem 0.95rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: var(--radius-box);
+    background-color: color-mix(in oklab, var(--color-base-100) 82%, transparent);
+  }
+
+  .spotlight-chart-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .spotlight-chart-head p {
+    margin: 0;
+  }
+
+  .spotlight-chart-hint {
+    margin: 0;
+  }
+
+  .portfolio-index-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+    margin-bottom: 0.55rem;
+    padding-bottom: 0.8rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+
+  .portfolio-index-head h2 {
+    margin: 0.1rem 0 0;
+  }
+
+  .portfolio-top-search {
+    display: flex;
+    justify-content: center;
+    margin: -0.35rem 0 0.35rem;
+  }
+
+  .portfolio-search-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+  }
+
+  .portfolio-search-icon {
+    position: absolute;
+    left: 0.85rem;
+    width: 1rem;
+    height: 1rem;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  .portfolio-top-search .portfolio-search-field {
+    max-width: 42rem;
+  }
+
+  .portfolio-top-search-input {
+    width: 100% !important;
+    min-height: 3rem;
+    padding-left: 2.6rem;
+    padding-right: 1rem;
+    border-radius: 999px;
+    font-size: 0.95rem;
+  }
+
+  .portfolio-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .portfolio-tools .portfolio-search-field {
+    width: min(13rem, 100%);
+  }
+
+  .portfolio-tools .portfolio-search {
+    width: 100% !important;
+    padding-left: 2.35rem;
+  }
+
+  .portfolio-index-meta {
+    margin: 0 0 0.9rem;
+    color: var(--muted);
+  }
+
+  .portfolio-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: 1rem;
+  }
+
+  [data-project-card][hidden] {
+    display: none;
+  }
+
+  .portfolio-empty-filter {
+    margin: 1rem 0 0;
+    text-align: center;
+  }
+
+  .project-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    min-height: 16rem;
+    padding: 1.15rem;
+    color: var(--color-base-content);
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      transform var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard);
+  }
+
+  .project-card:hover,
+  .project-card:focus-within {
+    transform: translateY(-2px);
+    border-color: color-mix(in oklab, var(--color-primary) 38%, var(--color-base-300));
+    box-shadow: 0 10px 28px color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  }
+
+  .project-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .project-card-ordinal {
+    color: color-mix(in oklab, var(--color-base-content) 46%, transparent);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+  }
+
+  .project-card-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .project-card h2 {
+    margin: 0;
+    font-size: 1.35rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+
+  .project-card-main:hover h2,
+  .project-card-main:focus-visible h2 {
+    color: var(--color-primary);
+  }
+
+  .project-card-slug {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  .project-card-latest {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.6rem 0.7rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    border-radius: var(--radius-field);
+    background-color: color-mix(in oklab, var(--color-base-200) 58%, var(--color-base-100));
+    color: inherit;
+    text-decoration: none;
+    transition:
+      border-color var(--motion-fast) var(--ease-standard),
+      background-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .project-card-latest:hover {
+    border-color: color-mix(in oklab, var(--color-primary) 32%, var(--color-base-300));
+  }
+
+  .project-card-latest-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.3;
+  }
+
+  .project-card-latest-message {
+    display: -webkit-box;
+    margin: 0;
+    color: color-mix(in oklab, var(--color-base-content) 84%, transparent);
+    font-size: 0.85rem;
+    font-weight: 550;
+    line-height: 1.35;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  /* Horizontal recent-node chart shared by the spotlight and project cards. */
+  .node-chart {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .node-chart-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .node-chart-empty {
+    margin: 0.35rem 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .node-chart-edge {
+    fill: none;
+    stroke: color-mix(in oklab, var(--color-base-content) 26%, transparent);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    transition:
+      stroke var(--motion-fast) var(--ease-standard),
+      stroke-width var(--motion-fast) var(--ease-standard);
+  }
+
+  .node-chart-edge.is-active {
+    stroke: color-mix(in oklab, var(--color-base-content) 54%, transparent);
+    stroke-width: 2.4;
+  }
+
+  .node-chart-node {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .node-chart-hit {
+    fill: transparent;
+    stroke: transparent;
+    stroke-width: 1.5;
+    pointer-events: all;
+    transition: stroke var(--motion-fast) var(--ease-standard);
+  }
+
+  .node-chart-node:hover .node-chart-hit,
+  .node-chart-node:focus-visible .node-chart-hit {
+    stroke: var(--color-primary);
+    stroke-width: 2.5;
+  }
+
+  .node-chart-dot {
+    stroke: var(--color-base-100);
+    stroke-width: 1.5;
+  }
+
+  .node-chart-dot.flag-functioning {
+    fill: var(--functioning);
+  }
+
+  .node-chart-dot.flag-in-progress {
+    fill: var(--in-progress);
+  }
+
+  .node-chart-dot.flag-broken {
+    fill: var(--broken);
+  }
+
+  .node-chart-dot.flag-sandbox {
+    fill: var(--sandbox);
+  }
+
+  .node-chart-dot.flag-imported {
+    fill: var(--imported);
+  }
+
+  .node-chart-dot.flag-unknown {
+    fill: var(--muted);
+  }
+
+  .node-chart-pin {
+    fill: none;
+    stroke: var(--pinned);
+    stroke-width: 2;
+    pointer-events: none;
+  }
+
+  .node-chart-tooltip {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+
+  .node-chart-tooltip * {
+    pointer-events: none;
+  }
+
+  .node-chart-node:hover .node-chart-tooltip,
+  .node-chart-node:focus-visible .node-chart-tooltip {
+    opacity: 1;
+  }
+
+  .node-chart-tooltip-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+    padding: 0.42rem 0.58rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: 0 10px 24px color-mix(in oklab, var(--color-base-content) 16%, transparent);
+    font: 11px/1.3 var(--font-sans);
+  }
+
+  .node-chart-tooltip-body strong {
+    display: -webkit-box;
+    overflow: hidden;
+    font-weight: 600;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .node-chart-tooltip-body span {
+    color: var(--muted);
+  }
+
+  .project-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: auto;
+    padding-top: 0.75rem;
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .project-card-count {
+    margin: 0;
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+    font-size: 0.82rem;
+    font-weight: 550;
+  }
+
+  .project-card-arrow {
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    flex: 0 0 auto;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
+    border-radius: 999px;
+    color: var(--muted);
+    transition:
+      background-color var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard),
+      color var(--motion-fast) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-standard);
+  }
+
+  .project-card:hover .project-card-arrow,
+  .project-card:focus-within .project-card-arrow {
+    border-color: var(--color-primary);
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+    transform: translateX(2px);
+  }
+
+  .history-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    overflow: hidden;
+  }
+
+  .history-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .history-row:last-child {
+    border-bottom: 0;
+  }
+
+  .history-message {
+    color: var(--color-base-content);
+    font-weight: 550;
+    text-decoration: none;
+  }
+
+  .history-message::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .history-author,
+  .history-date {
+    grid-column: 1;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .history-author {
+    display: inline;
+    margin-right: 0.75rem;
+  }
+
+  .history-date {
+    display: inline;
+  }
+
+  .history-sha {
+    position: relative;
+    z-index: 1;
+    grid-column: 2;
+    grid-row: 1;
+    color: var(--color-primary);
+  }
+
+  .history-sha code {
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+    padding: 0.1rem 0.4rem;
+    font-size: 0.78rem;
+  }
+
+  @media (max-width: 640px) {
+    .history-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .history-sha {
+      grid-column: 1;
+      grid-row: auto;
+    }
+  }
+
+  .proposal-parents .file-tree {
+    list-style: none;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  /* Project home, DAG rail, and node pane (spec §7.3 behavior locked). */
+  .project-home {
+    display: grid;
+    grid-template-columns: minmax(16rem, 25%) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .project-home {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .dag-rail {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .dag-panel {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background:
+      radial-gradient(
+        circle at 22% 8%,
+        color-mix(in oklab, var(--color-primary) 8%, transparent),
+        transparent 46%
+      ),
+      linear-gradient(
+        color-mix(in oklab, var(--color-base-content) 3.5%, transparent) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--color-base-content) 3.5%, transparent) 1px,
+        transparent 1px
+      ),
+      color-mix(in oklab, var(--color-base-200) 55%, var(--color-base-100));
+    background-size:
+      auto,
+      24px 24px,
+      24px 24px,
+      auto;
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  }
+
+  .dag-scroll {
+    overflow: auto;
+    max-height: min(70vh, 48rem);
+    padding: 1rem 0.75rem;
+  }
+
+  .dag-canvas {
+    min-height: 12rem;
+    min-width: 100%;
+  }
+
+  .dag-panel svg {
+    display: block;
+    overflow: visible;
+  }
+
+  .dag-node-hit {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .node-hit {
+    fill: transparent;
+    stroke: transparent;
+    stroke-width: 1.5;
+    pointer-events: all;
+    transition: stroke var(--motion-fast) var(--ease-standard);
+  }
+
+  .dag-node-hit:hover .node-hit,
+  .dag-node-hit:focus-visible .node-hit {
+    stroke: var(--color-primary);
+    stroke-width: 2.5;
+  }
+
+  /* While the hover/focus hit ring is active, hide that node's base/pin/
+     selection circles so they never overlap or clash with the solid ring. */
+  .dag-node.is-hovered .node-dot,
+  .dag-node.is-hovered .node-ring,
+  .dag-node.is-hovered .node-selected {
+    opacity: 0;
+  }
+
+  .node-dot {
+    stroke: var(--color-base-100);
+    stroke-width: 1.5;
+    transform-box: fill-box;
+    transform-origin: center;
+    transition:
+      opacity var(--motion-fast) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-standard),
+      filter var(--motion-fast) var(--ease-standard);
+  }
+
+  .flag-functioning .node-dot,
+  .node-dot.flag-functioning {
+    fill: var(--functioning);
+  }
+
+  .flag-in-progress .node-dot,
+  .node-dot.flag-in-progress {
+    fill: var(--in-progress);
+  }
+
+  .flag-broken .node-dot,
+  .node-dot.flag-broken {
+    fill: var(--broken);
+  }
+
+  .flag-sandbox .node-dot,
+  .node-dot.flag-sandbox {
+    fill: var(--sandbox);
+  }
+
+  .flag-imported .node-dot,
+  .node-dot.flag-imported {
+    fill: var(--imported);
+  }
+
+  .node-dot.flag-unknown {
+    fill: var(--muted);
+  }
+
+  .node-ring,
+  .node-selected {
+    fill: none;
+    pointer-events: none;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+
+  .node-ring {
+    stroke: var(--pinned);
+    stroke-width: 2.25;
+  }
+
+  .node-selected {
+    stroke: var(--color-primary);
+    stroke-width: 2;
+    stroke-dasharray: 4 3;
+  }
+
+  .dag-edge {
+    fill: none;
+    stroke: color-mix(in oklab, var(--color-base-content) 26%, transparent);
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.82;
+    transition:
+      stroke var(--motion-fast) var(--ease-standard),
+      stroke-width var(--motion-fast) var(--ease-standard),
+      opacity var(--motion-fast) var(--ease-standard);
+  }
+
+  .dag-edge.is-active {
+    stroke: color-mix(in oklab, var(--color-base-content) 54%, transparent);
+    stroke-width: 2.7;
+    opacity: 1;
+  }
+
+  .dag-break {
+    stroke: var(--color-base-300);
+    stroke-width: 1;
+    stroke-dasharray: 2 6;
+  }
+
+  .dag-tooltip {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+
+  .dag-node-hit:hover .dag-tooltip,
+  .dag-node-hit:focus-visible .dag-tooltip {
+    opacity: 1;
+  }
+
+  .dag-tooltip-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: 0 12px 32px color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    font: 12px/1.35 var(--font-sans);
+  }
+
+  .dag-tooltip-body strong {
+    display: -webkit-box;
+    overflow: hidden;
+    font-weight: 600;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .dag-tooltip-body span {
+    color: var(--muted);
+  }
+
+  .repo-panel {
+    min-width: 0;
+    padding: 1.25rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  }
+
+  @media (min-width: 640px) {
+    .repo-panel {
+      padding: 1.5rem;
+    }
+  }
+
+  .node-header h2 {
+    margin: 0.15rem 0 0.5rem;
+    font-size: 1.3rem;
+  }
+
+  .node-provenance {
+    margin: 0 0 0.35rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+  }
+
+  .node-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.9rem;
+    align-items: center;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .node-outside-graph {
+    margin: 0.6rem 0 0;
+  }
+
+  .flag-badge {
+    display: inline-flex;
+    gap: 0.35rem;
+    align-items: center;
+    padding: 0.1rem 0.55rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: 999px;
+    background-color: var(--color-base-200);
+    color: var(--color-base-content);
+    font-size: 0.78rem;
+  }
+
+  .role-badge {
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+  }
+
+  .members-panel {
+    margin: 0;
+  }
+
+  .members-panel summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+
+  .members-panel ul {
+    margin: 0.6rem 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .members-panel li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: baseline;
+    font-size: 0.875rem;
+  }
+
+  .admin-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.85rem 0 1rem;
+  }
+
+  .admin-warning {
+    color: var(--severity-critical-text);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .actions-panel {
+    margin: 0.85rem 0 1rem;
+  }
+
+  .action-list {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0.4rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .action-card {
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+  }
+
+  .action-heading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.9rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .action-name {
+    font-weight: 600;
+  }
+
+  .action-list code {
+    display: block;
+    margin-top: 0.35rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+
+  .action-history {
+    margin: 0.6rem 0 0;
+  }
+
+  .path-error {
+    margin: 0.75rem 0 1rem;
+  }
+
+  /* Repository browser and README. */
+  .breadcrumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    align-items: center;
+    margin-bottom: 0.35rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+
+  .breadcrumbs a {
+    color: var(--color-primary);
+    text-decoration: none;
+  }
+
+  .crumb-sep {
+    color: var(--color-base-300);
+  }
+
+  .file-tree {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    list-style: none;
+    overflow: hidden;
+  }
+
+  .file-tree li + li {
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+
+  .file-row {
+    display: flex;
+    gap: 0.7rem;
+    align-items: center;
+    padding: 0.6rem 0.8rem;
+    color: var(--color-base-content);
+    text-decoration: none;
+  }
+
+  .file-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 3.4rem;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.68rem;
+    text-transform: uppercase;
+  }
+
+  .file-name {
+    color: var(--color-base-content);
+    overflow-wrap: anywhere;
+  }
+
+  .file-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+
+  .file-lines {
+    overflow-x: auto;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: color-mix(in oklab, var(--color-base-200) 55%, var(--color-base-100));
+    font-size: 0.82rem;
+    line-height: 1.55;
+  }
+
+  /* Only raw views of non-Markdown repository files use the code face; a
+     Markdown file opened directly stays in the UI sans. */
+  .file-lines-mono {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+  }
+
+  .file-line {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+  }
+
+  .line-number {
+    padding: 0 0.6rem;
+    color: var(--muted);
+    text-align: right;
+    user-select: none;
+    border-right: 1px solid var(--color-base-300);
+  }
+
+  .line-text {
+    padding: 0 0.75rem;
+    white-space: pre;
+    tab-size: 2;
+  }
+
+  .readme {
+    margin-top: 1.5rem;
+  }
+
+  .file-markdown {
+    min-width: 0;
+  }
+
+  .markdown-body {
+    overflow-wrap: anywhere;
+  }
+
+  .markdown-body table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .markdown-body h1,
+  .markdown-body h2,
+  .markdown-body h3 {
+    margin-top: 1.4em;
+    margin-bottom: 0.5em;
+  }
+
+  .markdown-body > :first-child {
+    margin-top: 0;
+  }
+
+  .quarantine-notice {
+    margin: 1rem 0 0.5rem;
+  }
+
+  .proposal-result > h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1.15rem;
+  }
+
+  .proposal-result .file-tree {
+    margin-top: 0.75rem;
+  }
+
+  /* Review, incident, and run surfaces. */
+  .review-page,
+  .run-page {
+    max-width: 72rem;
+  }
+
+  .incidents-panel > .panel-heading,
+  .panel-heading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: baseline;
+    margin-bottom: 0.6rem;
+  }
+
+  .panel-heading h2 {
+    margin: 0;
+    font-size: 1.15rem;
+  }
+
+  .count-badge {
+    display: inline-flex;
+    justify-content: center;
+    min-width: 1.6rem;
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .critical-count {
+    margin: 0.35rem 0 0.75rem;
+    color: var(--severity-critical-text);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .incident-row {
+    padding: 0.85rem 1rem;
+    border-left: 3px solid var(--color-base-300);
+  }
+
+  .incident-row.severity-critical {
+    border-left-color: var(--severity-critical);
+  }
+
+  .incident-row.severity-high {
+    border-left-color: var(--severity-high);
+  }
+
+  .incident-heading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.7rem;
+    align-items: center;
+  }
+
+  .incident-kind {
+    color: var(--muted);
+    font-size: 0.68rem;
+    text-transform: uppercase;
+  }
+
+  .incident-title {
+    color: var(--color-base-content);
+    font-weight: 600;
+  }
+
+  .incident-details {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.15rem 0.75rem;
+    margin: 0.5rem 0 0.65rem;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+  }
+
+  .incident-details dt {
+    color: var(--muted);
+  }
+
+  .incident-details dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .incident-hint {
+    margin: 0.35rem 0 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .incident-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.65rem;
+  }
+
+  .proposal-list {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    list-style: none;
+    overflow: hidden;
+  }
+
+  .proposal-list li + li {
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+
+  .proposal-row {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.9rem;
+    align-items: center;
+    padding: 0.75rem 0.9rem;
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .proposal-row .file-name {
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--color-base-content);
+  }
+
+  .proposal-row .file-name::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .proposal-row .public-link {
+    position: relative;
+    z-index: 1;
+    margin-left: auto;
+  }
+
+  .public-link {
+    color: var(--muted);
+    font-size: 0.82rem;
+    text-decoration: none;
+  }
+
+  .public-link:hover,
+  .public-link:focus-visible {
+    color: var(--color-primary);
+  }
+
+  .run-list {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    list-style: none;
+    overflow: hidden;
+  }
+
+  .run-list li + li {
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+
+  .run-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.9rem;
+    align-items: center;
+    padding: 0.75rem 0.9rem;
+    transition: background-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .run-row .file-name {
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--color-base-content);
+  }
+
+  .run-detail-heading h2 {
+    margin: 0;
+    font-size: 1.35rem;
+  }
+
+  .run-error {
+    margin: 0;
+    color: var(--status-rejected-text);
+    font-weight: 600;
+  }
+
+  .run-meta {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.45rem 1rem;
+    margin: 0;
+    font-size: 0.9rem;
+  }
+
+  .run-meta dt {
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .run-meta dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .run-meta code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .run-output,
+  .run-artifacts {
+    margin-top: 0;
+  }
+
+  .run-output > h3,
+  .run-artifacts > h3 {
+    margin: 0 0 0.5rem;
+  }
+
+  .run-output-actions {
+    margin: 0.25rem 0 0.5rem;
+  }
+
+  .run-log-download {
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--color-primary);
+    text-decoration: none;
+  }
+
+  .run-log {
+    margin: 0.5rem 0 0;
+    padding: 0.85rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: color-mix(in oklab, var(--color-base-200) 62%, var(--color-base-100));
+    color: var(--color-base-content);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 40rem;
+    overflow-y: auto;
+  }
+
+  .artifact-list {
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .artifact-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.9rem;
+    align-items: baseline;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+
+  .artifact-row:last-child {
+    border-bottom: 0;
+  }
+
+  .artifact-row a {
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+
+  .run-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+
+  /* Auth, token, passkey, and account surfaces. */
+  .auth-shell {
+    display: grid;
+    place-items: center;
+    min-height: min(70vh, 44rem);
+    padding: 1rem 0 3rem;
+  }
+
+  .auth-card {
+    width: 100%;
+    max-width: 28rem;
+    padding: 1.75rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    box-shadow: 0 10px 32px color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+
+  @media (min-width: 640px) {
+    .auth-card {
+      padding: 2rem;
+    }
+  }
+
+  .auth-brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    font-family: var(--font-sans);
+    font-size: 1.15rem;
+    font-weight: 600;
+  }
+
+  .auth-header {
+    margin-bottom: 1.25rem;
+    text-align: center;
+  }
+
+  .auth-header h1 {
+    margin: 0;
+    font-size: clamp(1.5rem, 1.25rem + 0.7vw, 1.85rem);
+    line-height: 1.2;
+  }
+
+  .auth-lede {
+    margin: 0.4rem 0 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .auth-form {
+    margin-bottom: 1rem;
+  }
+
+  .auth-note {
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+
+  .auth-note a {
+    color: var(--color-primary);
+  }
+
+  .auth-error {
+    color: var(--severity-critical-text);
+    font-size: 0.85rem;
+  }
+
+  .auth-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 1rem 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .auth-divider::before,
+  .auth-divider::after {
+    content: "";
+    flex: 1 1 auto;
+    height: 1px;
+    background-color: var(--color-base-300);
+  }
+
+  .auth-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .auth-field input,
+  .auth-remember input {
+    font-weight: 400;
+  }
+
+  .auth-remember {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+  }
+
+  .totp-step {
+    margin-bottom: 1rem;
+  }
+
+  .totp-step h2,
+  .totp-step h3 {
+    margin: 0.25rem 0 0.35rem;
+  }
+
+  .totp-qr {
+    display: block;
+    width: min(14rem, 100%);
+    height: auto;
+    margin: 0.5rem auto;
+  }
+
+  .totp-code {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.2em;
+  }
+
+  .brand-logo {
+    flex: none;
+  }
+
+  .totp-secret {
+    display: inline-block;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+    padding: 0.35rem 0.55rem;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+  }
+
+  .recovery-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0.75rem 0 1rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .recovery-grid li {
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+    padding: 0.4rem 0.55rem;
+    text-align: center;
+  }
+
+  .auth-demo-hint {
+    margin-top: 1rem;
+  }
+
+  .token-value {
+    overflow-x: auto;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+    padding: 0.75rem;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .passkey-page {
+    max-width: 44rem;
+  }
+
+  .passkey-page .passkey-status {
+    min-height: 1.4rem;
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .passkey-page .passkey-status-error {
+    color: var(--severity-critical-text);
+  }
+
+  .passkey-form {
+    margin: 0;
+  }
+
+  .account-page {
+    max-width: 46rem;
+  }
+
+  .account-value {
+    margin: 0 0 0.5rem;
+    font-size: 0.9rem;
+  }
+
+  .account-form {
+    margin: 0.75rem 0;
+  }
+
+  .credential-list {
+    margin: 0.75rem 0;
+    padding: 0;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    list-style: none;
+    overflow: hidden;
+  }
+
+  .credential-list li + li {
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+
+  .credential-card {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 0.85rem 1rem;
+  }
+
+  .credential-main {
+    min-width: 0;
+    flex: 1 1 12rem;
+  }
+
+  .credential-main h3 {
+    margin: 0 0 0.15rem;
+    font-size: 1rem;
+  }
+
+  .credential-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    align-items: flex-start;
+  }
+
+  .rename-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+  }
+
+  .danger-zone summary {
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .danger-zone summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .danger-zone[open] summary {
+    margin-bottom: 0.5rem;
+  }
+
+  .danger-zone form {
+    max-width: 24rem;
+    padding: 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-error) 50%, var(--color-base-300));
+    border-radius: var(--radius-field);
+    background-color: color-mix(in oklab, var(--color-error) 6%, var(--color-base-100));
+    font-size: 0.875rem;
+  }
+
+  .danger-zone form p {
+    margin: 0 0 0.6rem;
+  }
+
+  .recovery-panel {
+    margin-top: 1rem;
+  }
+
+  /* Empty states, pagers, skeletons. */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    border: 1px dashed color-mix(in oklab, var(--color-base-content) 22%, transparent);
+    border-radius: var(--radius-box);
+    background-color: color-mix(in oklab, var(--color-base-200) 55%, transparent);
+    padding: 2rem 1.25rem;
+    text-align: center;
+    color: var(--muted);
+  }
+
+  .empty-state h2,
+  .empty-state h3 {
+    margin: 0;
+    color: var(--color-base-content);
+  }
+
+  .pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .pager-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2.5rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    padding: 0.35rem 0.75rem;
+    color: var(--color-base-content);
+    font-weight: 500;
+  }
+
+  .pager-link:hover {
+    border-color: var(--color-primary);
+  }
+
+  .skeleton-line {
+    height: 0.75rem;
+    border-radius: 999px;
+    background: linear-gradient(
+      90deg,
+      var(--color-base-200),
+      var(--color-base-300),
+      var(--color-base-200)
+    );
+    background-size: 200% 100%;
+    animation: cadence-skeleton 1.2s ease-in-out infinite;
+  }
+
+  .skeleton-block {
+    border-radius: var(--radius-box);
+    background: linear-gradient(
+      90deg,
+      var(--color-base-200),
+      var(--color-base-300),
+      var(--color-base-200)
+    );
+    background-size: 200% 100%;
+    animation: cadence-skeleton 1.2s ease-in-out infinite;
+  }
+
+  @keyframes cadence-skeleton {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+
+  .pressable {
+    transition:
+      transform var(--motion-fast) var(--ease-standard),
+      filter var(--motion-fast) var(--ease-standard);
+  }
+
+  .pressable:active {
+    transform: translateY(1px) scale(0.995);
+  }
+
+  [aria-busy="true"] {
+    cursor: progress;
+  }
+
+  .is-copied {
+    color: var(--color-success);
+    border-color: color-mix(in oklab, var(--color-success) 40%, var(--color-base-300));
+  }
+
+  /* Markdown README rendering (MDEx output): prose uses the UI sans; only
+     code spans and code blocks use Cascadia Mono. */
+  .markdown-body {
+    font-family: var(--font-sans);
+    line-height: 1.65;
+  }
+
+  .markdown-body > * + * {
+    margin-top: 0.75rem;
+  }
+
+  .markdown-body h1,
+  .markdown-body h2,
+  .markdown-body h3,
+  .markdown-body h4,
+  .markdown-body h5,
+  .markdown-body h6 {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .markdown-body h2 {
+    font-size: 1.35rem;
+  }
+
+  .markdown-body h3 {
+    font-size: 1.15rem;
+  }
+
+  .markdown-body h4,
+  .markdown-body h5,
+  .markdown-body h6 {
+    font-size: 1rem;
+  }
+
+  .markdown-body ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+
+  .markdown-body ol {
+    list-style: decimal;
+    padding-left: 1.35rem;
+  }
+
+  .markdown-body li + li {
+    margin-top: 0.2rem;
+  }
+
+  .markdown-body a {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .markdown-body code {
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+    padding: 0.1rem 0.35rem;
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-size: 0.9em;
+  }
+
+  .markdown-body pre {
+    overflow-x: auto;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+    padding: 0.75rem 1rem;
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-size: 0.875rem;
+  }
+
+  .markdown-body pre.lumis {
+    background-color: var(--color-base-200) !important;
+  }
+
+  .markdown-body pre code {
+    border: 0;
+    background: transparent;
+    padding: 0;
+  }
+
+  .markdown-body blockquote {
+    border-left: 3px solid color-mix(in oklab, var(--color-primary) 45%, transparent);
+    padding-left: 0.9rem;
+    color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+  }
+
+  .markdown-body hr {
+    border-color: var(--color-base-300);
+  }
+
+  .markdown-body table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  .markdown-body th,
+  .markdown-body td {
+    border: 1px solid var(--color-base-300);
+    padding: 0.45rem 0.65rem;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .markdown-body thead {
+    background-color: var(--color-base-200);
+  }
+
+  .markdown-body img {
+    max-width: 100%;
+    border-radius: var(--radius-field);
+  }
+
+  /* Dialogs and drawers settle in instead of snapping open. */
+  dialog.modal[open]::backdrop {
+    animation: cadence-fade-in var(--motion-base) var(--ease-out) both;
+  }
+
+  dialog.modal[open] > .modal-box {
+    animation: cadence-drawer-in var(--motion-base) var(--ease-out) both;
+  }
+
+  .motion-item {
+    animation: cadence-item-in var(--motion-base) var(--ease-out) both;
+  }
+
+  .motion-swap {
+    animation: cadence-swap var(--motion-base) var(--ease-out) both;
+  }
+
+  @keyframes cadence-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes cadence-drawer-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes cadence-item-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes cadence-swap {
+    from {
+      opacity: 0.55;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* Spotlight switching is a local View Transition: only the spotlight block
+     participates, blooming from the clicked tab, while the rest of the page
+     stays still. */
+  html.spotlight-local-vt .portfolio-spotlight {
+    view-transition-name: portfolio-spotlight;
+  }
+
+  html.spotlight-local-vt::view-transition-group(root),
+  html.spotlight-local-vt::view-transition-image-pair(root),
+  html.spotlight-local-vt::view-transition-old(root),
+  html.spotlight-local-vt::view-transition-new(root) {
+    animation: none !important;
+  }
+
+  html.spotlight-local-vt::view-transition-group(portfolio-spotlight) {
+    z-index: 2;
+    animation-duration: 560ms;
+    animation-timing-function: var(--ease-standard);
+  }
+
+  html.spotlight-local-vt::view-transition-old(portfolio-spotlight),
+  html.spotlight-local-vt::view-transition-new(portfolio-spotlight) {
+    mix-blend-mode: normal;
+  }
+
+  html.spotlight-local-vt::view-transition-old(portfolio-spotlight) {
+    z-index: 1;
+    animation: none;
+  }
+
+  html.spotlight-local-vt::view-transition-new(portfolio-spotlight) {
+    z-index: 2;
+    animation: spotlight-wave 560ms
+      var(--page-bloom-ease, cubic-bezier(0.65, 0, 0.35, 1)) both;
+  }
+
+  @keyframes spotlight-wave {
+    from {
+      clip-path: circle(0 at var(--spotlight-wave-x, 50%) var(--spotlight-wave-y, 50%));
+    }
+    to {
+      clip-path: circle(
+        var(--spotlight-wave-radius, 150vmax) at var(--spotlight-wave-x, 50%)
+          var(--spotlight-wave-y, 50%)
+      );
+    }
+  }
+
+  /* Same-page LiveView patches ease the region's own height while a soft
+     radial wash blooms from the click point. No duplicate snapshot is layered
+     over the live content, so there is nothing to overlap or pop. The pin
+     lives on <html> so the LiveView patch (which rewrites the region's style
+     attribute) cannot drop it mid-flight. */
+  html.local-region-pinning [data-local-vt-target] {
+    box-sizing: border-box;
+    height: var(--local-pin-height, auto) !important;
+    overflow: clip !important;
+  }
+
+  html.local-region-blooming [data-local-vt-target] {
+    position: relative;
+  }
+
+  html.local-region-blooming [data-local-vt-target]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(
+      circle at var(--local-bloom-x, 50%) var(--local-bloom-y, 50%),
+      color-mix(in oklab, var(--color-primary) 12%, transparent) 0,
+      transparent 68%
+    );
+    animation: local-region-bloom 480ms var(--ease-out) both;
+  }
+
+  @keyframes local-region-bloom {
+    from {
+      opacity: 0;
+      clip-path: circle(0 at var(--local-bloom-x, 50%) var(--local-bloom-y, 50%));
+    }
+    35% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      clip-path: circle(
+        150vmax at var(--local-bloom-x, 50%) var(--local-bloom-y, 50%)
+      );
+    }
+  }
+
+  /* Theme changes expand from the clicked toggle option through the View
+     Transitions API, with the new theme wiping over the old one as a wave.
+     The critical copy of these rules is also inlined in app.html.heex so it
+     exists before the external stylesheet finishes loading. */
+  ::view-transition {
+    pointer-events: none;
+    background-color: var(--vt-bg, var(--color-base-100, #f4f5f7));
+  }
+
+  ::view-transition-group(root),
+  ::view-transition-image-pair(root) {
+    animation: none;
+    background-color: var(--vt-bg, var(--color-base-100, #f4f5f7));
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+    background-color: var(--vt-bg, var(--color-base-100, #f4f5f7));
+  }
+
+  ::view-transition-old(root) {
+    z-index: 1;
+  }
+
+  ::view-transition-new(root) {
+    z-index: 2;
+    animation: theme-wave var(--page-bloom-duration, 700ms)
+      var(--page-bloom-ease, cubic-bezier(0.65, 0, 0.35, 1)) both;
+  }
+
+  @keyframes theme-wave {
+    from {
+      clip-path: circle(0 at var(--theme-wave-x, 50%) var(--theme-wave-y, 50%));
+    }
+    to {
+      clip-path: circle(
+        var(--theme-wave-radius, 150vmax) at var(--theme-wave-x, 50%) var(--theme-wave-y, 50%)
+      );
+    }
+  }
+
+  .segmented-toggle {
+    min-height: 2rem;
+  }
+
+  .action-bar {
+    position: sticky;
+    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    z-index: 30;
+    background: color-mix(in oklab, var(--color-base-100) 94%, transparent);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+  }
+
+  @media (min-width: 1024px) {
+    .action-bar {
+      bottom: 1rem;
+    }
+  }
+  /* Accessible skip link. */
+  .skip-link {
+    position: fixed;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 70;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-primary);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-primary);
+    transform: translateY(-150%);
+    transition: transform var(--motion-fast) var(--ease-out);
+  }
+
+  .skip-link:focus {
+    transform: translateY(0);
+  }
+
+  /* DAG and pane intro timing (spec §7.3). Keyframes are global below so the
+     style/delay variables from DAGLayout still drive every edge and node. */
+  .dag-edge.intro {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: cad-draw var(--edge-duration, 480ms) ease-out var(--edge-delay, 0ms) forwards;
+  }
+
+  .dag-edge.rest {
+    opacity: 0;
+    animation: cad-fade-in 240ms ease-out var(--rest-delay, 0ms) forwards;
+  }
+
+  .dag-node.intro {
+    opacity: 0;
+    animation: cad-node-in 240ms ease-out var(--node-delay, 0ms) forwards;
+  }
+
+  .dag-node.rest {
+    opacity: 0;
+    animation: cad-fade-in 240ms ease-out var(--rest-delay, 0ms) forwards;
+  }
+
+  .dag-node.default .node-dot {
+    animation: cad-pulse 240ms ease-in-out var(--pulse-delay, 0ms) 2;
+  }
+
+  /* Node-pane swaps are immediate: phx-update="replace" creates new nodes, so
+     an opacity/transform reveal on the pane reads as a click flicker. The DAG
+     ring and selected-node state still transition smoothly. */
+  .vt-arrival .dag-edge,
+  .vt-arrival .dag-node,
+  .vt-arrival .repo-panel,
+  .vt-arrival .node-pane,
+  .vt-arrival .motion-item {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+
+  .vt-arrival .dag-edge.intro {
+    stroke-dashoffset: 0 !important;
+  }
+
+  .vt-arrival .dag-node.default .node-dot {
+    animation: none !important;
+  }
+
+  @keyframes cad-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes cad-node-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes cad-fade-in {
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes cad-pulse {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.55);
+    }
+  }
+
+  @keyframes cad-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+}
+
+/* Reduced motion: keep functional feedback instant everywhere. Unlayered so it
+   wins over components/utilities and the temporary legacy layer. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .flash-progress {
+    animation: none !important;
+    transform: scaleX(1);
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  .dag-edge,
+  .dag-node,
+  .repo-panel,
+  .node-pane,
+  .dag-node.default .node-dot,
+  .node-dot {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+}
+
+/* Mobile browsers zoom the layout viewport when a focused control is under
+   16px, which scales fixed chrome over the page. Keep phone-sized controls at
+   16px; wide touchscreens and desktop web clients keep compact type. Unlayered
+   so it wins over DaisyUI size utilities. */
+@media (max-width: 639px), (pointer: coarse) and (max-height: 500px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .btn,
+  .btn-sm,
+  .btn-xs {
+    min-height: 2.75rem;
+  }
+
+  .checkbox,
+  .radio {
+    width: 1.375rem;
+    height: 1.375rem;
+  }
+}
+
+@media (max-width: 639px), (pointer: coarse) and (max-height: 500px) {
+  .btn-circle.btn-sm,
+  .btn-circle.btn-xs {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .flash-close {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .input,
+  .select,
+  .file-input,
+  .input-sm,
+  .input-xs,
+  .select-sm,
+  .select-xs {
+    min-height: 2.75rem;
+  }
+
+  .theme-toggle button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .segmented-toggle {
+    height: auto;
+    min-height: 2.75rem;
+  }
+}
