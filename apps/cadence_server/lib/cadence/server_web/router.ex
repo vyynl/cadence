@@ -55,6 +55,7 @@ defmodule Cadence.ServerWeb.Router do
     get("/health", HealthController, :index)
     get("/favicon.ico", FaviconController, :index)
     get("/favicon.svg", FaviconController, :svg)
+    get("/avatars/:user_id", AvatarController, :show)
   end
 
   # These two POSTs must be matched before `auth_routes/3` installs the
@@ -108,6 +109,9 @@ defmodule Cadence.ServerWeb.Router do
     get("/account/security/keys/new", PasskeyRegistrationController, :new)
     post("/account/security/keys/:id/rename", AccountSecurityController, :rename)
     post("/account/security/keys/:id/delete", AccountSecurityController, :delete)
+
+    post("/account/profile/photo", ProfilePhotoController, :update, log: false)
+    post("/account/profile/photo/delete", ProfilePhotoController, :delete)
 
     # Public passkey sign-in ceremony (the POST sets the session).
     get("/auth/passkeys/sign-in", PasskeySessionController, :new)

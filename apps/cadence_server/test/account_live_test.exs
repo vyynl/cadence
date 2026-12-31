@@ -43,6 +43,27 @@ defmodule Cadence.ServerWeb.AccountLiveTest do
     assert html =~ "/auth/tokens/new"
     assert html =~ "Daemon tokens"
     assert html =~ "No daemon tokens yet."
+    assert html =~ "Profile picture"
+    assert html =~ ~s(action="/account/profile/photo")
+    assert html =~ ~s(enctype="multipart/form-data")
+    assert html =~ ~s(name="photo")
+    assert html =~ ~s(name="photo_url")
+  end
+
+  test "shows the profile picture controls and current image", %{
+    conn: conn,
+    user: user
+  } do
+    assert {:ok, _summary} =
+             Cadence.Server.ProfilePhotos.set_url(user.id, "https://example.com/me.jpg")
+
+    {:ok, view, _html} = conn |> H.signed_conn(user) |> live("/account")
+    html = render_async(view)
+
+    assert html =~ "Profile picture"
+    assert html =~ ~s(src="https://example.com/me.jpg")
+    assert html =~ "Remove profile picture"
+    assert html =~ ~s(name="photo_url")
   end
 
   test "lists the account's daemon tokens and hides other accounts' tokens", %{

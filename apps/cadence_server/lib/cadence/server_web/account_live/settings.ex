@@ -15,7 +15,8 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
   alias Cadence.Server.Accounts.TOTP
   alias Cadence.Server.AuthRateLimit
   alias Cadence.Server.Passkeys.Config
-  alias Cadence.ServerWeb.Components.Core
+  alias Cadence.Server.ProfilePhotos
+  alias Cadence.ServerWeb.Components.{Core, ProfilePhoto}
   alias Cadence.ServerWeb.Presentation
   alias Cadence.ServerWeb.UserAuth
 
@@ -219,6 +220,35 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
         <p class="account-value font-medium">{to_string(@current_user.email)}</p>
         <p class="auth-note">Accounts are created and reset by the operator.</p>
       </Core.section_card>
+
+      <%= cond do %>
+        <% @profile_photo.loading -> %>
+          <Core.section_card title="Profile picture" class="account-card">
+            <div class="space-y-2" aria-busy="true">
+              <p class="sr-only">Loading profile picture…</p>
+              <div class="skeleton-line w-1/2"></div>
+              <div class="skeleton-line w-2/3"></div>
+            </div>
+          </Core.section_card>
+        <% @profile_photo.failed -> %>
+          <Core.section_card title="Profile picture" class="account-card">
+            <p class="field-error" role="alert">Could not load your profile picture.</p>
+            <Core.button
+              variant={:outline}
+              size={:sm}
+              phx-click="reload_account"
+              phx-disable-with="Reloading…"
+            >
+              Try again
+            </Core.button>
+          </Core.section_card>
+        <% true -> %>
+          <ProfilePhoto.card
+            photo={@profile_photo.result}
+            user={@current_user}
+            return_to="/account"
+          />
+      <% end %>
 
       <Core.section_card title="Password" class="account-card">
         <p :if={@current_user.hashed_password} class="account-value">
@@ -475,7 +505,16 @@ defmodule Cadence.ServerWeb.AccountLive.Settings do
     |> assign_async([:recovery_count], fn ->
       {:ok, %{recovery_count: TOTP.count_unused(user)}}
     end)
+    |> refresh_profile_photo()
     |> refresh_tokens()
+  end
+
+  defp refresh_profile_photo(socket) do
+    user = socket.assigns.current_user
+
+    assign_async(socket, :profile_photo, fn ->
+      {:ok, %{profile_photo: ProfilePhotos.summary(user.id)}}
+    end)
   end
 
   # A separate async op from the account state: a token read failure must not

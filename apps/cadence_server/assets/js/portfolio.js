@@ -227,10 +227,10 @@ const refreshStudioRows = (root) => {
   })
 }
 
-// Smooth drag-reorder for Portfolio Studio dashboard blocks. Dropping a block
-// on another block inserts it before/after in that block's row (linking blocks
-// into a shared row); dropping on a row appends to that row. The hook pushes
-// the resulting ordered row groups to the LiveView after the drag finishes.
+// Smooth drag-reorder for Portfolio Studio dashboard blocks. Dragging a block
+// box over another block inserts it before/after in that block's row (linking
+// them); dragging into a gap drop zone gives it its own row. The resulting
+// ordered row groups are pushed to the LiveView when the drag finishes.
 export function installStudioBlocks(root, pushEvent) {
   if (!root) return () => {}
 
@@ -279,12 +279,48 @@ export function installStudioBlocks(root, pushEvent) {
   }
 
   const clearDragClasses = () => {
+    root.classList.remove("is-dragging")
     root
       .querySelectorAll(".studio-block.is-dragging")
       .forEach((block) => block.classList.remove("is-dragging"))
     root
       .querySelectorAll(".studio-block-row.is-dragover")
       .forEach((row) => row.classList.remove("is-dragover"))
+    root
+      .querySelectorAll(".studio-row-drop.is-dragover")
+      .forEach((zone) => zone.classList.remove("is-dragover"))
+  }
+
+  const removeEmptyRows = () => {
+    root.querySelectorAll("[data-studio-row]").forEach((row) => {
+      if (row.querySelectorAll("[data-studio-block]").length === 0) row.remove()
+    })
+  }
+
+  const createRowFor = (block) => {
+    const row = document.createElement("div")
+    row.className = "studio-block-row"
+    row.dataset.studioRow = ""
+    const label = document.createElement("p")
+    label.className = "studio-row-label"
+    label.textContent = "Row · 1 block"
+    const rowBlocks = document.createElement("div")
+    rowBlocks.className = "studio-row-blocks"
+    rowBlocks.dataset.studioRowBlocks = ""
+    rowBlocks.dataset.rowCount = "1"
+    rowBlocks.appendChild(block)
+    row.appendChild(label)
+    row.appendChild(rowBlocks)
+    return row
+  }
+
+  const standaloneAtDropZone = (block, dropZone) => {
+    const currentRow = block.closest("[data-studio-row]")
+    if (!currentRow) return false
+    if (currentRow.querySelectorAll("[data-studio-block]").length !== 1) return false
+    const previous = dropZone.previousElementSibling
+    const next = dropZone.nextElementSibling
+    return previous === currentRow || next === currentRow
   }
 
   const onDragStart = (event) => {
@@ -292,8 +328,17 @@ export function installStudioBlocks(root, pushEvent) {
       ? event.target.closest("[data-studio-block]")
       : null
     if (!block || !root.contains(block)) return
+    if (
+      event.target.closest(
+        "input, select, textarea, button, a, label, option"
+      )
+    ) {
+      event.preventDefault()
+      return
+    }
     dragged = block
     moved = false
+    root.classList.add("is-dragging")
     block.classList.add("is-dragging")
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move"
@@ -308,11 +353,43 @@ export function installStudioBlocks(root, pushEvent) {
 
   const onDragOver = (event) => {
     if (!dragged || !(event.target instanceof Element)) return
+    const dropZone = event.target.closest("[data-studio-row-drop]")
+    if (dropZone && root.contains(dropZone)) {
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+      root
+        .querySelectorAll(".studio-block-row.is-dragover")
+        .forEach((row) => row.classList.remove("is-dragover"))
+      root
+        .querySelectorAll(".studio-row-drop.is-dragover")
+        .forEach((zone) => {
+          if (zone !== dropZone) zone.classList.remove("is-dragover")
+        })
+      dropZone.classList.add("is-dragover")
+
+      if (standaloneAtDropZone(dragged, dropZone)) return
+
+      const next = dropZone.nextElementSibling
+      const nextIsRow = next && next.matches("[data-studio-row]")
+      const newRow = createRowFor(dragged)
+      flip(() => {
+        if (nextIsRow) root.insertBefore(newRow, next)
+        else root.insertBefore(newRow, dropZone.nextSibling || null)
+        removeEmptyRows()
+        refreshStudioRows(root)
+      })
+      moved = true
+      return
+    }
+
     const row = event.target.closest("[data-studio-row]")
     if (!row || !root.contains(row)) return
     event.preventDefault()
     if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
 
+    root
+      .querySelectorAll(".studio-row-drop.is-dragover")
+      .forEach((zone) => zone.classList.remove("is-dragover"))
     root
       .querySelectorAll(".studio-block-row.is-dragover")
       .forEach((other) => {
@@ -344,6 +421,7 @@ export function installStudioBlocks(root, pushEvent) {
 
     flip(() => {
       parent.insertBefore(dragged, reference)
+      removeEmptyRows()
       refreshStudioRows(root)
     })
     moved = true
@@ -368,6 +446,7 @@ export function installStudioBlocks(root, pushEvent) {
     dragged = null
     block.classList.remove("is-dragging")
     clearDragClasses()
+    removeEmptyRows()
     refreshStudioRows(root)
 
     if (moved) {

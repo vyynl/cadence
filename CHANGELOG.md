@@ -8,6 +8,18 @@ Notable changes to Cadence. The format follows
 
 ### Added
 
+- Portfolio Studio block library: add and remove optional blocks with
+  variants — **Bio** (Portrait card, Compact row, Text only), **Automated
+  Portfolio stats** (Stat cards, Inline metrics), **Automated Recent activity**
+  (Timeline list, Card grid), and **Note** (Bordered card, Plain text) — up to
+  12 instances with stable generated IDs, per-instance fields, live preview,
+  and backward-compatible JSONB settings.
+- Profile pictures: upload PNG/JPEG/WebP (magic-byte validated, 2 MB fixed cap,
+  stored outside the `users` row) or link an `https://` image from **Account →
+  Profile picture** or the Portfolio Studio panel. Avatars are served from
+  `/avatars/:user_id` with `nosniff`; Bio blocks use the account picture by
+  default, or a per-block HTTPS URL/no photo. No new environment variables or
+  external assets.
 - Portfolio Studio (admin-only `/account/portfolio`): singleton
   `portfolio_settings` JSONB row, `users.site_admin` access (first account and
   the earliest existing account are promoted; demo owner is an admin), four
@@ -58,6 +70,11 @@ Notable changes to Cadence. The format follows
 
 ### Changed
 
+- Portfolio Studio layout editing uses natural whole-box drag and drop:
+  dropping onto a block links/reorders it in that row, and dropping into the
+  gap drop zones gives it its own row. The drag-handle icon, Up/Down buttons,
+  and Link/Unlink buttons were removed; block rows support equal-width linked
+  columns beyond two blocks.
 - Portfolio Studio shows **Save changes** at both the top and bottom of the
   editor and clarifies that **Site title** controls the public browser-tab
   title while **Banner title** controls the large page heading.

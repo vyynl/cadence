@@ -162,6 +162,200 @@ defmodule Cadence.Server.PortfolioSettingsTest do
     end
   end
 
+  describe "block catalog and block instances" do
+    test "the catalog exposes automated, text, and Bio blocks with variants" do
+      addable = PortfolioSettings.addable_blocks()
+
+      assert Enum.map(addable, & &1.type) == ~w(bio stats activity note)
+
+      assert Enum.map(PortfolioSettings.block_spec("bio").variants, & &1.id) ==
+               ~w(portrait compact text)
+
+      assert Enum.map(PortfolioSettings.block_spec("stats").variants, & &1.id) ==
+               ~w(cards inline)
+
+      assert Enum.map(PortfolioSettings.block_spec("activity").variants, & &1.id) ==
+               ~w(list cards)
+
+      assert Enum.map(PortfolioSettings.block_spec("note").variants, & &1.id) ==
+               ~w(card plain)
+
+      assert PortfolioSettings.core_block?("spotlight")
+      assert PortfolioSettings.core_block?("projects")
+      refute PortfolioSettings.core_block?("bio")
+      assert PortfolioSettings.max_blocks() == 12
+    end
+
+    test "new_block generates stable-safe optional instances with defaults" do
+      assert {:ok, %{id: id, type: "bio", variant: "portrait"} = block} =
+               PortfolioSettings.new_block("bio", "portrait", "Ada")
+
+      assert String.starts_with?(id, "bio-")
+      assert block.config["title"] == "Ada"
+      assert block.config["photo_source"] == "account"
+
+      assert {:error, :invalid_block} = PortfolioSettings.new_block("spotlight", "default")
+      assert {:error, :invalid_block} = PortfolioSettings.new_block("unknown", "x")
+      assert {:error, :invalid_block} = PortfolioSettings.new_block("bio", "nope")
+    end
+
+    test "validate accepts optional blocks, normalizes config, and appends missing layout blocks" do
+      uuid = Ecto.UUID.generate()
+
+      assert {:ok, config} =
+               PortfolioSettings.validate(%{
+                 "profile_user_id" => uuid,
+                 "blocks" => [
+                   %{
+                     "id" => "spotlight",
+                     "type" => "spotlight",
+                     "variant" => "default",
+                     "config" => %{}
+                   },
+                   %{
+                     "id" => "projects",
+                     "type" => "projects",
+                     "variant" => "default",
+                     "config" => %{}
+                   },
+                   %{
+                     "id" => "bio-1234abcd",
+                     "type" => "bio",
+                     "variant" => "compact",
+                     "config" => %{
+                       "title" => "  Ada Lovelace ",
+                       "subtitle" => "Engineer",
+                       "body" => "Line one\nLine two",
+                       "photo_source" => "url",
+                       "photo_url" => "https://example.com/ada.jpg"
+                     }
+                   },
+                   %{
+                     "id" => "note-1234abcd",
+                     "type" => "note",
+                     "variant" => "card",
+                     "config" => %{"title" => "Contact", "body" => "Email me."}
+                   }
+                 ],
+                 "layout" => [["spotlight"], ["projects"]]
+               })
+
+      assert config.profile_user_id == uuid
+      assert Enum.map(config.blocks, & &1.id) == ~w(spotlight projects bio-1234abcd note-1234abcd)
+
+      bio = Enum.find(config.blocks, &(&1.id == "bio-1234abcd"))
+      assert bio.config["title"] == "Ada Lovelace"
+      assert bio.config["body"] == "Line one\nLine two"
+      assert config.layout == [["spotlight"], ["projects"], ["bio-1234abcd"], ["note-1234abcd"]]
+    end
+
+    test "validate rejects invalid blocks, variants, configs, ids, and profile ids" do
+      base_core = [
+        %{"id" => "spotlight", "type" => "spotlight", "variant" => "default", "config" => %{}},
+        %{"id" => "projects", "type" => "projects", "variant" => "default", "config" => %{}}
+      ]
+
+      assert {:error, %{blocks: message}} =
+               PortfolioSettings.validate(%{
+                 "blocks" =>
+                   base_core ++
+                     [%{"id" => "bio-x", "type" => "bio", "variant" => "nope", "config" => %{}}]
+               })
+
+      assert message =~ "valid variant"
+
+      assert {:error, %{blocks: message}} =
+               PortfolioSettings.validate(%{
+                 "blocks" => [%{"id" => "mystery", "type" => "mystery", "variant" => "x"}]
+               })
+
+      assert message =~ "Unknown"
+
+      assert {:error, %{blocks: message}} =
+               PortfolioSettings.validate(%{
+                 "blocks" =>
+                   base_core ++
+                     [%{"id" => "spotlight", "type" => "spotlight", "variant" => "default"}]
+               })
+
+      assert message =~ "unique"
+
+      assert {:error, %{blocks: message}} =
+               PortfolioSettings.validate(%{
+                 "blocks" =>
+                   base_core ++
+                     [
+                       %{
+                         "id" => "bio-1",
+                         "type" => "bio",
+                         "variant" => "portrait",
+                         "config" => %{"photo_source" => "url", "photo_url" => "http://bad"}
+                       }
+                     ]
+               })
+
+      assert message =~ "https://"
+
+      assert {:error, %{blocks: message}} =
+               PortfolioSettings.validate(%{
+                 "blocks" =>
+                   base_core ++
+                     [
+                       %{
+                         "id" => "bio-1",
+                         "type" => "bio",
+                         "variant" => "portrait",
+                         "config" => %{"title" => "bad\nname"}
+                       }
+                     ]
+               })
+
+      assert message =~ "single line"
+
+      assert {:error, %{profile_user_id: message}} =
+               PortfolioSettings.validate(%{"profile_user_id" => "not-uuid"})
+
+      assert message =~ "Invalid profile"
+
+      many =
+        Enum.map(1..11, fn index ->
+          %{"id" => "note-#{index}", "type" => "note", "variant" => "card", "config" => %{}}
+        end)
+
+      assert {:error, %{blocks: message}} =
+               PortfolioSettings.validate(%{"blocks" => base_core ++ many})
+
+      assert message =~ "at most 12"
+    end
+
+    test "decode preserves new blocks and tolerates malformed block data" do
+      decoded =
+        PortfolioSettings.decode(%{
+          "blocks" => [
+            %{"id" => "spotlight", "type" => "spotlight", "variant" => "default"},
+            %{
+              "id" => "bio-deadbeef",
+              "type" => "bio",
+              "variant" => "compact",
+              "config" => %{"title" => "Hi"}
+            }
+          ],
+          "layout" => [["bio-deadbeef"], ["spotlight"]]
+        })
+
+      assert Enum.map(decoded.blocks, & &1.type) == ~w(spotlight bio projects)
+      assert decoded.layout == [["bio-deadbeef"], ["spotlight"], ["projects"]]
+
+      malformed =
+        PortfolioSettings.decode(%{
+          "blocks" => [%{"id" => "bad id!", "type" => "bio"}, "nope", %{"type" => "unknown"}]
+        })
+
+      assert Enum.map(malformed.blocks, & &1.id) == ~w(spotlight projects)
+      assert malformed.layout == [["spotlight"], ["projects"]]
+    end
+  end
+
   describe "dashboard layout" do
     test "validates rows and keeps every stable block id present" do
       assert {:ok, [["spotlight"], ["projects"]]} = PortfolioSettings.parse_layout(nil)

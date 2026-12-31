@@ -5,14 +5,14 @@ defmodule Cadence.ServerWeb.PortfolioController do
 
   use Cadence.ServerWeb, :controller
 
-  alias Cadence.Server.Portfolio
-  alias Cadence.Server.PortfolioSettings
+  alias Cadence.Server.{Portfolio, PortfolioSettings, ProfilePhotos}
   alias Cadence.ServerWeb.Metadata
 
   def index(conn, params) do
     settings = PortfolioSettings.current()
     projects = Portfolio.list_projects()
     spotlight = select_spotlight(projects, params["project"])
+    avatar = ProfilePhotos.summary(settings.profile_user_id)
 
     render(conn, :index,
       page_title: settings.site_title,
@@ -21,7 +21,8 @@ defmodule Cadence.ServerWeb.PortfolioController do
       active_nav: :portfolio,
       projects: projects,
       spotlight: spotlight,
-      settings: settings
+      settings: settings,
+      avatar: avatar
     )
   end
 

@@ -11,6 +11,7 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
 
   use Cadence.ServerWeb, :html
 
+  alias Cadence.Server.ProfilePhotos
   alias Cadence.ServerWeb.Components.{Core, NodeChart}
   alias Cadence.ServerWeb.Presentation
 
@@ -19,9 +20,21 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
   attr :projects, :list, required: true
   attr :spotlight, :any, default: nil
   attr :settings, :any, required: true
+  attr :avatar, :any, default: nil
   attr :preview, :boolean, default: false
 
   def page(assigns) do
+    block_rows = resolve_block_rows(assigns.settings)
+
+    assigns =
+      assigns
+      |> assign(:block_rows, block_rows)
+      |> assign(
+        :custom_blocks?,
+        Enum.any?(assigns.settings.blocks, &(&1.type not in ["spotlight", "projects"]))
+      )
+      |> assign(:show_blocks?, assigns.projects != [] or custom_blocks?(assigns.settings))
+
     ~H"""
     <article class="portfolio-page space-y-8" data-portfolio-page data-preview={to_string(@preview)}>
       <header class="portfolio-header">
@@ -56,23 +69,33 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
         </div>
       </div>
 
-      <div :if={@projects != []} class="portfolio-blocks" data-portfolio-blocks>
+      <div :if={@show_blocks?} class="portfolio-blocks" data-portfolio-blocks>
         <div
-          :for={{row, row_index} <- Enum.with_index(@settings.layout)}
+          :for={{row, row_index} <- Enum.with_index(@block_rows)}
           class="portfolio-block-row"
           data-portfolio-row={row_index}
           data-block-count={length(row)}
         >
           <div
-            :for={block_id <- row}
+            :for={block <- row}
             class="portfolio-block"
-            data-portfolio-block={block_id}
+            data-portfolio-block={block.id}
+            data-block-type={block.type}
+            data-block-variant={block.variant}
           >
-            <%= case block_id do %>
+            <%= case block.type do %>
               <% "spotlight" -> %>
                 <.spotlight projects={@projects} spotlight={@spotlight} />
               <% "projects" -> %>
                 <.project_index projects={@projects} />
+              <% "bio" -> %>
+                <.bio block={block} settings={@settings} avatar={@avatar} />
+              <% "stats" -> %>
+                <.stats block={block} projects={@projects} />
+              <% "activity" -> %>
+                <.activity block={block} projects={@projects} />
+              <% "note" -> %>
+                <.note block={block} />
             <% end %>
           </div>
         </div>
@@ -331,6 +354,224 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
       </p>
     </section>
     """
+  end
+
+  attr :block, :any, required: true
+  attr :settings, :any, required: true
+  attr :avatar, :any, default: nil
+
+  def bio(assigns) do
+    config = assigns.block.config
+    title = blank_or(config["title"], assigns.settings.site_title)
+    subtitle = config["subtitle"] || ""
+    body = config["body"] || ""
+
+    photo =
+      case {assigns.block.variant, config["photo_source"]} do
+        {"text", _source} -> nil
+        {_variant, "none"} -> nil
+        {_variant, "url"} -> config["photo_url"]
+        {_variant, _account} -> ProfilePhotos.src(assigns.avatar)
+      end
+
+    assigns =
+      assigns
+      |> assign(:title, title)
+      |> assign(:subtitle, subtitle)
+      |> assign(:body, body)
+      |> assign(:photo, photo)
+      |> assign(:initial, initial_of(title))
+
+    ~H"""
+    <section
+      class={["portfolio-bio", "bio-#{@block.variant}"]}
+      aria-label="Bio"
+      data-portfolio-bio
+      data-bio-variant={@block.variant}
+    >
+      <div :if={@block.variant != "text"} class="bio-visual">
+        <img
+          :if={@photo}
+          src={@photo}
+          alt={"Profile picture of #{@title}"}
+          class="bio-photo"
+        />
+        <span :if={!@photo} class="bio-monogram" aria-hidden="true">{@initial}</span>
+      </div>
+      <div class="bio-copy">
+        <p class="eyebrow">About</p>
+        <h2 class="bio-name">{@title}</h2>
+        <p :if={@subtitle != ""} class="bio-role">{@subtitle}</p>
+        <p :if={@body != ""} class="bio-body">{@body}</p>
+      </div>
+    </section>
+    """
+  end
+
+  attr :block, :any, required: true
+  attr :projects, :list, required: true
+
+  def stats(assigns) do
+    total_nodes = Enum.reduce(assigns.projects, 0, &(&1.node_count + &2))
+
+    latest =
+      assigns.projects
+      |> Enum.map(& &1.latest_node)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.max_by(& &1.created_at, DateTime, fn -> nil end)
+
+    assigns =
+      assigns
+      |> assign(:project_count, length(assigns.projects))
+      |> assign(:total_nodes, total_nodes)
+      |> assign(:latest, latest)
+
+    ~H"""
+    <section
+      class={["portfolio-stats", "stats-#{@block.variant}"]}
+      aria-label="Portfolio stats"
+      data-portfolio-stats
+    >
+      <%= if @block.variant == "inline" do %>
+        <p class="stats-inline">
+          <span><strong>{@project_count}</strong> {if @project_count == 1, do: "project", else: "projects"}</span>
+          <span aria-hidden="true">·</span>
+          <span><strong>{@total_nodes}</strong> {if @total_nodes == 1, do: "session", else: "sessions"}</span>
+          <span aria-hidden="true">·</span>
+          <span>updated {if @latest, do: Presentation.age(@latest.created_at), else: "—"}</span>
+        </p>
+      <% else %>
+        <p class="eyebrow">Portfolio</p>
+        <h2 class="stats-title">At a glance</h2>
+        <dl class="stats-grid">
+          <div class="stat-card">
+            <dt class="eyebrow">Projects</dt>
+            <dd>{@project_count}</dd>
+          </div>
+          <div class="stat-card">
+            <dt class="eyebrow">Sessions</dt>
+            <dd>{@total_nodes}</dd>
+          </div>
+          <div class="stat-card">
+            <dt class="eyebrow">Updated</dt>
+            <dd>{if @latest, do: Presentation.age(@latest.created_at), else: "—"}</dd>
+          </div>
+        </dl>
+      <% end %>
+    </section>
+    """
+  end
+
+  attr :block, :any, required: true
+  attr :projects, :list, required: true
+
+  def activity(assigns) do
+    entries = recent_activity(assigns.projects, 6)
+    assigns = assign(assigns, :entries, entries)
+
+    ~H"""
+    <section
+      class={["portfolio-activity", "activity-#{@block.variant}"]}
+      aria-label="Recent activity"
+      data-portfolio-activity
+    >
+      <header class="portfolio-activity-head">
+        <p class="eyebrow">Activity</p>
+        <h2 class="display-lg text-xl">Recent sessions</h2>
+      </header>
+
+      <p :if={@entries == []} class="muted text-sm">No sessions pushed yet.</p>
+
+      <ul :if={@entries != []} class="activity-list">
+        <li :for={%{project: project, node: node} <- @entries} class="activity-item">
+          <span class={["activity-dot", latest_flag_class(node)]}></span>
+          <div class="min-w-0">
+            <.link
+              class="activity-message link"
+              href={"/p/#{project.slug}/n/#{node.id}"}
+            >
+              {node.message || "(no message)"}
+            </.link>
+            <p class="activity-meta muted text-xs">
+              {project.name} · {Presentation.format_flags(node.flags, node.pinned)} · {Presentation.age(
+                node.created_at
+              )}
+            </p>
+          </div>
+          <span class="activity-project-slug muted text-xs">/{project.slug}</span>
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
+  attr :block, :any, required: true
+
+  def note(assigns) do
+    config = assigns.block.config
+    title = blank_or(config["title"], "Note")
+    body = config["body"] || ""
+
+    assigns =
+      assigns
+      |> assign(:title, title)
+      |> assign(:body, body)
+
+    ~H"""
+    <section
+      class={["portfolio-note", "note-#{@block.variant}"]}
+      aria-label={@title}
+      data-portfolio-note
+    >
+      <h2>{@title}</h2>
+      <p :if={@body != ""} class="note-body">{@body}</p>
+    </section>
+    """
+  end
+
+  defp resolve_block_rows(settings) do
+    by_id = Map.new(settings.blocks, &{&1.id, &1})
+
+    settings.layout
+    |> Enum.map(fn row -> Enum.flat_map(row, fn id -> List.wrap(Map.get(by_id, id)) end) end)
+    |> Enum.reject(&(&1 == []))
+  end
+
+  defp custom_blocks?(settings),
+    do: Enum.any?(settings.blocks, &(&1.type not in ["spotlight", "projects"]))
+
+  defp recent_activity(projects, limit) do
+    projects
+    |> Enum.flat_map(fn entry ->
+      Enum.map(entry.recent_nodes || [], fn node ->
+        %{project: entry.project, node: node}
+      end)
+    end)
+    |> Enum.sort_by(fn %{node: node} -> datetime_key(node.created_at) end, :desc)
+    |> Enum.take(limit)
+  end
+
+  defp datetime_key(%DateTime{} = datetime), do: DateTime.to_unix(datetime, :microsecond)
+  defp datetime_key(_other), do: 0
+
+  defp blank_or(value, fallback) when is_binary(value) do
+    case String.trim(value) do
+      "" -> fallback
+      trimmed -> trimmed
+    end
+  end
+
+  defp blank_or(_value, fallback), do: fallback
+
+  defp initial_of(value) do
+    value
+    |> to_string()
+    |> String.trim()
+    |> String.first()
+    |> case do
+      nil -> "?"
+      char -> String.upcase(char)
+    end
   end
 
   defp latest_flag_class(nil), do: "flag-unknown"

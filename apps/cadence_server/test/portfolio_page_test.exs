@@ -3,7 +3,8 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
 
   import Phoenix.ConnTest
 
-  alias Cadence.Server.{PortfolioSettings, Repo}
+  alias Cadence.Server.{PortfolioSettings, ProfilePhotos, Repo}
+  alias Cadence.Server.Accounts.User
   alias Cadence.Shared.{Node, Project}
 
   test "renders the project portfolio with a spotlight and recent-node charts", %{conn: conn} do
@@ -108,6 +109,128 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
     assert html =~ "--color-primary:#1f6b4a"
     assert html =~ "--color-primary:#7bd3a6"
     assert html =~ "brand-logo"
+  end
+
+  test "renders saved Bio, stats, activity, and note blocks with profile photo, redaction, and escaping",
+       %{conn: conn} do
+    project = insert_project("blocks", "Blocks project", ~U[2026-10-24 00:00:00Z])
+    secret = "ghp_123456789012345678901234567890123456"
+
+    insert_node(project, %{
+      message: "leak #{secret}",
+      flags: [:functioning],
+      created_at: ~U[2026-10-26 00:00:00Z]
+    })
+
+    insert_node(project, %{message: "second session", created_at: ~U[2026-10-27 00:00:00Z]})
+
+    user = Ash.Seed.seed!(User, %{email: "portfolio-owner@example.com", name: "Ada"})
+
+    assert {:ok, _photo} =
+             ProfilePhotos.set_upload(
+               user.id,
+               <<0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, "png">>
+             )
+
+    blocks = [
+      %{"id" => "spotlight", "type" => "spotlight", "variant" => "default", "config" => %{}},
+      %{"id" => "projects", "type" => "projects", "variant" => "default", "config" => %{}},
+      %{
+        "id" => "bio-1",
+        "type" => "bio",
+        "variant" => "compact",
+        "config" => %{
+          "title" => "Ada Lovelace",
+          "subtitle" => "Engineer",
+          "body" => "Line one\nLine two",
+          "photo_source" => "account",
+          "photo_url" => ""
+        }
+      },
+      %{"id" => "stats-1", "type" => "stats", "variant" => "inline", "config" => %{}},
+      %{"id" => "activity-1", "type" => "activity", "variant" => "cards", "config" => %{}},
+      %{
+        "id" => "note-1",
+        "type" => "note",
+        "variant" => "card",
+        "config" => %{"title" => "Contact", "body" => "Email <me@example.com>"}
+      }
+    ]
+
+    assert {:ok, _settings} =
+             PortfolioSettings.save(%{
+               "profile_user_id" => user.id,
+               "blocks" => blocks,
+               "layout" => [
+                 ["bio-1", "stats-1"],
+                 ["activity-1"],
+                 ["note-1"],
+                 ["spotlight"],
+                 ["projects"]
+               ]
+             })
+
+    html = conn |> get("/") |> html_response(200)
+
+    assert html =~ ~s(data-portfolio-block="bio-1")
+    assert html =~ ~s(data-block-type="bio")
+    assert html =~ ~s(data-block-variant="compact")
+    assert html =~ "data-portfolio-bio"
+    assert html =~ ~s(src="/avatars/#{user.id}?v=)
+    assert html =~ "Ada Lovelace"
+    assert html =~ "Engineer"
+    assert html =~ "Line one\nLine two"
+
+    assert html =~ "data-portfolio-stats"
+    assert html =~ "stats-inline"
+    assert html =~ "<strong>1</strong> project"
+    assert html =~ "<strong>2</strong> sessions"
+
+    assert html =~ "data-portfolio-activity"
+    assert html =~ "activity-cards"
+    assert html =~ "second session"
+    refute html =~ secret
+    assert html =~ "[REDACTED]"
+
+    assert html =~ "data-portfolio-note"
+    assert html =~ "Contact"
+    assert html =~ "Email &lt;me@example.com&gt;"
+    refute html =~ "Email <me@example.com>"
+    assert html =~ ~s(data-block-count="2")
+  end
+
+  test "Bio block supports a custom HTTPS photo URL and text/no-photo variants", %{conn: conn} do
+    insert_project("bio", "Bio project", ~U[2026-10-24 00:00:00Z])
+
+    blocks = [
+      %{"id" => "spotlight", "type" => "spotlight", "variant" => "default", "config" => %{}},
+      %{"id" => "projects", "type" => "projects", "variant" => "default", "config" => %{}},
+      %{
+        "id" => "bio-url",
+        "type" => "bio",
+        "variant" => "portrait",
+        "config" => %{
+          "title" => "Ada",
+          "subtitle" => "",
+          "body" => "",
+          "photo_source" => "url",
+          "photo_url" => "https://example.com/ada.jpg"
+        }
+      },
+      %{
+        "id" => "bio-text",
+        "type" => "bio",
+        "variant" => "text",
+        "config" => %{"title" => "Ada", "photo_source" => "none"}
+      }
+    ]
+
+    assert {:ok, _settings} = PortfolioSettings.save(%{"blocks" => blocks})
+
+    html = conn |> get("/") |> html_response(200)
+    assert html =~ ~s(src="https://example.com/ada.jpg")
+    assert html =~ "bio-text"
+    assert html =~ "bio-url"
   end
 
   test "selects the requested spotlight project", %{conn: conn} do

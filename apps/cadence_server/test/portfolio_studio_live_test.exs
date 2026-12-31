@@ -3,7 +3,7 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
 
   import Phoenix.LiveViewTest
 
-  alias Cadence.Server.{Accounts, PortfolioSettings, Repo}
+  alias Cadence.Server.{Accounts, PortfolioSettings, ProfilePhotos, Repo}
   alias Cadence.Server.Accounts.LocalAuth
   alias Cadence.Server.PortfolioSetting
   alias Cadence.ServerWeb.PasskeyTestHelpers, as: H
@@ -90,8 +90,24 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
     {last_save, _} = html |> :binary.matches("Save changes") |> List.last()
     assert first_save < first_field
     assert last_save > last_field
-    assert html =~ ~s(phx-click="link_row")
-    assert html =~ "Link with row above"
+
+    assert html =~ "Profile picture"
+    assert html =~ ~s(action="/account/profile/photo")
+    assert html =~ ~s(value="/account/portfolio")
+    assert html =~ "Add Portrait card"
+    assert html =~ "Add Compact row"
+    assert html =~ "Add Text only"
+    assert html =~ "Add Stat cards"
+    assert html =~ "Add Timeline list"
+    assert html =~ "Add Bordered card"
+    assert html =~ ~s(data-studio-row-drop="top")
+    refute html =~ ~s(phx-click="link_row")
+    refute html =~ ~s(phx-click="unlink_block")
+    refute html =~ ~s(phx-click="move_block")
+    refute html =~ "studio-drag-handle"
+    refute html =~ "Link with row above"
+    refute html =~ "↑ Up"
+    refute html =~ "↓ Down"
 
     assert html =~ ~s(href="/account/portfolio")
     assert html =~ "Portfolio Studio"
@@ -186,36 +202,25 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
     assert PortfolioSettings.current() == PortfolioSettings.defaults()
   end
 
-  test "blocks can be linked, reordered, unlinked, and saved into the public layout", %{
+  test "blocks can be reordered and linked via drag rows, validated, and saved", %{
     conn: conn,
     admin: admin
   } do
     {:ok, view, _html} = conn |> H.signed_conn(admin) |> live("/account/portfolio")
 
-    linked = render_click(view, "link_row", %{"index" => "1"})
-    assert linked =~ "Row 1 · 2 linked blocks"
-    assert linked =~ ~s(phx-click="unlink_block")
-    assert PortfolioSettings.current().layout == [["spotlight"], ["projects"]]
-
-    reordered =
+    linked =
       render_click(view, "reorder_blocks", %{
         "rows" => [["spotlight", "projects"]]
       })
 
-    assert reordered =~ ~s(data-studio-block="spotlight")
-    assert reordered =~ ~s(data-studio-block="projects")
+    assert linked =~ "Row 1 · 2 linked blocks"
+    assert linked =~ ~s(data-block-count="2")
+    assert PortfolioSettings.current().layout == [["spotlight"], ["projects"]]
 
-    render_submit(view, "save", %{
-      "settings" => %{
-        "site_title" => "Cadence",
-        "banner_title" => "Projects",
-        "banner_subtitle" =>
-          "Browse project histories, recent session webs, and read-only snapshots.",
-        "palette" => "cobalt",
-        "custom_accent" => "#225693"
-      }
-    })
+    invalid = render_click(view, "reorder_blocks", %{"rows" => [["bogus"]]})
+    assert invalid =~ "Unknown dashboard block."
 
+    save_defaults(view)
     assert PortfolioSettings.current().layout == [["spotlight", "projects"]]
 
     public_html = build_conn() |> get("/") |> html_response(200)
@@ -223,24 +228,147 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
     assert public_html =~ ~s(data-portfolio-block="spotlight")
     assert public_html =~ ~s(data-portfolio-block="projects")
 
-    # Unlink puts the block back in its own row and move_block reorders rows.
-    unlinked = render_click(view, "unlink_block", %{"id" => "projects"})
+    unlinked =
+      render_click(view, "reorder_blocks", %{
+        "rows" => [["projects"], ["spotlight"]]
+      })
+
+    assert unlinked =~ "Row 1 · 1 block"
     assert unlinked =~ "Row 2 · 1 block"
 
-    render_click(view, "move_block", %{"id" => "projects", "direction" => "up"})
+    save_defaults(view)
+    assert PortfolioSettings.current().layout == [["projects"], ["spotlight"]]
+  end
 
-    render_submit(view, "save", %{
-      "settings" => %{
-        "site_title" => "Cadence",
-        "banner_title" => "Projects",
-        "banner_subtitle" =>
-          "Browse project histories, recent session webs, and read-only snapshots.",
-        "palette" => "cobalt",
-        "custom_accent" => "#225693"
+  test "the block library adds, configures, previews, saves, and removes Bio and other blocks",
+       %{conn: conn, admin: admin} do
+    {:ok, view, _html} = conn |> H.signed_conn(admin) |> live("/account/portfolio")
+
+    added = render_click(view, "add_block", %{"type" => "bio", "variant" => "portrait"})
+    assert added =~ "Added Bio block"
+    [_, bio_id] = Regex.run(~r/data-studio-block="(bio-[a-z0-9]+)"/, added)
+    assert added =~ "data-portfolio-bio"
+    assert added =~ "Studio Admin"
+    assert added =~ ~s(name="blocks[#{bio_id}][title]")
+    assert added =~ ~s(name="blocks[#{bio_id}][photo_source]")
+
+    changed =
+      render_change(view, "settings_changed", %{
+        "settings" => default_settings(),
+        "blocks" => %{
+          bio_id => %{
+            "variant" => "compact",
+            "title" => "Ada Lovelace",
+            "subtitle" => "Engineer",
+            "body" => "Builds useful things.",
+            "photo_source" => "url",
+            "photo_url" => "https://example.com/ada.jpg"
+          }
+        }
+      })
+
+    assert changed =~ "Ada Lovelace"
+    assert changed =~ "Engineer"
+    assert changed =~ "Builds useful things."
+    assert changed =~ ~s(src="https://example.com/ada.jpg")
+    assert changed =~ ~s(data-bio-variant="compact")
+
+    invalid =
+      render_change(view, "settings_changed", %{
+        "settings" => default_settings(),
+        "blocks" => %{
+          bio_id => %{
+            "variant" => "compact",
+            "title" => "Ada Lovelace",
+            "subtitle" => "Engineer",
+            "body" => "Builds useful things.",
+            "photo_source" => "url",
+            "photo_url" => "javascript:alert(1)"
+          }
+        }
+      })
+
+    assert invalid =~ "https://"
+
+    save_defaults(view, %{
+      bio_id => %{
+        "variant" => "compact",
+        "title" => "Ada Lovelace",
+        "subtitle" => "Engineer",
+        "body" => "Builds useful things.",
+        "photo_source" => "url",
+        "photo_url" => "https://example.com/ada.jpg"
       }
     })
 
-    assert PortfolioSettings.current().layout == [["projects"], ["spotlight"]]
+    saved = PortfolioSettings.current()
+    assert saved.profile_user_id == admin.id
+    assert Enum.any?(saved.blocks, &(&1.type == "bio" and &1.variant == "compact"))
+    assert Enum.any?(saved.layout, fn row -> bio_id in row end)
+
+    public_html = build_conn() |> get("/") |> html_response(200)
+    assert public_html =~ "data-portfolio-bio"
+    assert public_html =~ "Ada Lovelace"
+    assert public_html =~ "Engineer"
+    assert public_html =~ "Builds useful things."
+    assert public_html =~ ~s(src="https://example.com/ada.jpg")
+    refute public_html =~ "javascript:alert"
+
+    # Add note, stats, and activity blocks with their variants.
+    note_html = render_click(view, "add_block", %{"type" => "note", "variant" => "plain"})
+    [_, note_id] = Regex.run(~r/data-studio-block="(note-[a-z0-9]+)"/, note_html)
+    stats_html = render_click(view, "add_block", %{"type" => "stats", "variant" => "inline"})
+    [_, stats_id] = Regex.run(~r/data-studio-block="(stats-[a-z0-9]+)"/, stats_html)
+    activity_html = render_click(view, "add_block", %{"type" => "activity", "variant" => "cards"})
+    [_, activity_id] = Regex.run(~r/data-studio-block="(activity-[a-z0-9]+)"/, activity_html)
+    assert activity_html =~ "data-portfolio-note"
+    assert activity_html =~ "data-portfolio-stats"
+    assert activity_html =~ "data-portfolio-activity"
+
+    render_change(view, "settings_changed", %{
+      "settings" => default_settings(),
+      "blocks" => %{
+        note_id => %{"variant" => "plain", "title" => "About", "body" => "Hello there."}
+      }
+    })
+
+    save_defaults(view)
+    public_html = build_conn() |> get("/") |> html_response(200)
+    assert public_html =~ "data-portfolio-note"
+    assert public_html =~ "Hello there."
+    assert public_html =~ "data-portfolio-stats"
+    assert public_html =~ "data-portfolio-activity"
+    assert public_html =~ ~s(data-block-variant="inline")
+    assert public_html =~ ~s(data-block-variant="cards")
+    assert Enum.any?(PortfolioSettings.current().blocks, &(&1.id == note_id))
+    assert Enum.any?(PortfolioSettings.current().blocks, &(&1.id == stats_id))
+    assert Enum.any?(PortfolioSettings.current().blocks, &(&1.id == activity_id))
+
+    removed = render_click(view, "remove_block", %{"id" => bio_id})
+    assert removed =~ "Removed Bio block"
+    refute removed =~ "data-portfolio-bio"
+    core = render_click(view, "remove_block", %{"id" => "spotlight"})
+    assert core =~ "Core blocks cannot be removed."
+
+    save_defaults(view)
+    refute Enum.any?(PortfolioSettings.current().blocks, &(&1.id == bio_id))
+  end
+
+  test "the Bio block uses the account profile picture when photo source is account", %{
+    conn: conn,
+    admin: admin
+  } do
+    png = <<0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, "png">>
+    assert {:ok, _summary} = ProfilePhotos.set_upload(admin.id, png)
+
+    {:ok, view, _html} = conn |> H.signed_conn(admin) |> live("/account/portfolio")
+    html = render_click(view, "add_block", %{"type" => "bio", "variant" => "portrait"})
+    assert html =~ "/avatars/#{admin.id}"
+
+    save_defaults(view)
+    public_html = build_conn() |> get("/") |> html_response(200)
+    assert public_html =~ ~s(src="/avatars/#{admin.id}?v=)
+    assert public_html =~ "data-portfolio-bio"
   end
 
   test "every Studio event re-checks site-admin access and fails closed after demotion", %{
@@ -252,9 +380,8 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
       {"save", %{"settings" => %{"site_title" => "Intruder"}}},
       {"reset", %{}},
       {"reorder_blocks", %{"rows" => [["projects", "spotlight"]]}},
-      {"move_block", %{"id" => "projects", "direction" => "up"}},
-      {"link_row", %{"index" => "1"}},
-      {"unlink_block", %{"id" => "projects"}}
+      {"add_block", %{"type" => "note", "variant" => "card"}},
+      {"remove_block", %{"id" => "spotlight"}}
     ]
 
     {:ok, saved} = PortfolioSettings.save(%{"site_title" => "Saved title"})
@@ -288,6 +415,21 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
     token_html = html_response(token, 200)
     refute token_html =~ "<script"
     refute token_html =~ "data-theme-option"
+  end
+
+  defp default_settings do
+    %{
+      "site_title" => "Cadence",
+      "banner_title" => "Projects",
+      "banner_subtitle" =>
+        "Browse project histories, recent session webs, and read-only snapshots.",
+      "palette" => "cobalt",
+      "custom_accent" => "#225693"
+    }
+  end
+
+  defp save_defaults(view, blocks \\ %{}) do
+    render_submit(view, "save", %{"settings" => default_settings(), "blocks" => blocks})
   end
 
   defp project(owner_id, attrs) do
