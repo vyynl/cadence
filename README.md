@@ -114,6 +114,8 @@ Seeded server at <http://localhost:4000>; credentials and tour are in
 
 ![Dashboard Config: profile picture panel, branding controls, live portfolio preview, and account tabs](.github/assets/studio-ui.png)
 
+![Dashboard Config walkthrough: crop a profile picture, switch palette, hover a block variation preview, add a Bio block, drag it to the top, save, and see it on the public portfolio](.github/assets/studio-ux.gif)
+
 ![Cadence project overview: DAG rail beside a rendered repository snapshot with syntax-highlighted Markdown code](.github/assets/dag-ui.png)
 
 ![Editing in Neovim, moving the session pointer in the DAG picker, and syncing the new node](.github/assets/sync.gif)
