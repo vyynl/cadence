@@ -1,9 +1,9 @@
 # Security Policy
 
-Cadence is a local-first, self-hosted source control system. A server stores
-code and serves it publicly, a daemon watches working trees and holds a local
-socket API, and the server can run Docker actions. Security reports are welcome
-and are handled privately.
+Cadence is local-first and self-hosted: a server stores code and can serve it
+publicly, a daemon watches working trees and exposes a local Unix socket, and
+the server can run Docker actions. Security reports are welcome and handled
+privately.
 
 ## Supported versions
 
@@ -12,9 +12,8 @@ and are handled privately.
 | 1.x (current release: 1.1.0) | Yes |
 | < 1.0 | No |
 
-Fixes land on the latest 1.x release and on `master`. There are no maintained
-backport branches, so if you build from a commit, include the commit SHA in your
-report.
+Fixes land on the latest 1.x release and `master`. There are no maintained
+backport branches; include the commit SHA if you build from a commit.
 
 ## Reporting a vulnerability
 
@@ -26,90 +25,72 @@ Report privately through GitHub Security Advisories:
 2. Go to **Security** → **Advisories** → **Report a vulnerability**.
 3. Describe the issue in the advisory form.
 
-No security email address is published for this project. Do not send reports to
-addresses found in commit metadata: the default Git identity is the placeholder
-`cadence@local`, and personal addresses are not a supported security channel.
-
-If the advisory form is not available yet (private reporting has not been
-enabled on the repository), open a public issue that says only that you need a
-private security channel. Do not put details, payloads, or reproduction steps
-in it.
+If the advisory form is not yet available (private reporting not enabled), open
+a public issue saying only that you need a private security channel. Do not put
+details, payloads, or reproduction steps in it. There is no published security
+email address; do not use addresses found in commit metadata.
 
 ## What to include
 
-- **Component:** `cadence_server`, `cadence_daemon`, `cadence.nvim`, or the
-  shared code (`cadence_shared`: schemas, sync protocol, Git object store, LLM
-  client).
-- **Version and deployment:** `1.0.0` or a commit SHA, and whether it runs from
-  a source checkout, a daemon release, the `docker compose` demo stack, or the
-  production compose stack.
-- **Relevant configuration:** the `CAD_*` variables involved, with secrets
-  removed, in particular whether the server is publicly reachable, whether
-  actions are enabled (`CAD_ACTIONS_ENABLED`), and whether sync is configured.
-- **A minimal reproduction:** the request/response, socket call, repository
-  shape, node or proposal token, or command sequence that triggers the issue.
-- **Impact:** expected versus actual behavior, and what an attacker gains (data
-  disclosure, privilege escalation, code execution, denial of service, ...).
-- **Evidence:** logs or stack traces with tokens, cookies, `CAD_SECRET_KEY_BASE`,
+- **Component:** `cadence_server`, `cadence_daemon`, `cadence.nvim`, or
+  `cadence_shared`.
+- **Version and deployment:** release/commit, and whether it runs from a source
+  checkout, daemon release, demo stack, or production Compose stack.
+- **Relevant configuration:** `CAD_*` settings involved (secrets removed),
+  especially public reachability, actions, and sync.
+- **Minimal reproduction:** request/response, socket call, repository shape,
+  proposal token, or command sequence.
+- **Impact:** expected versus actual behavior and what an attacker gains.
+- **Evidence:** logs or traces with tokens, cookies, `CAD_SECRET_KEY_BASE`,
   `CAD_LLM_API_KEY`, `CAD_AUTH_TOKEN`, and personal data redacted.
-- **Credit and follow-up:** whether you want credit in the advisory, and
-  whether you can test a fix.
+- **Credit and follow-up:** whether you want credit and can test a fix.
 
-Do not include live credentials. Rotate any token you suspect has leaked. A
-minted daemon token is revoked from the **Daemon tokens** section on `/account`
-(sign in, then Account), which takes effect on that daemon's next sync request;
-an open notification socket re-authenticates when it reconnects.
+Never include live credentials. Rotate any token you suspect leaked. Revoke a
+daemon token from **Daemon tokens** on `/account`; it is rejected on the daemon’s
+next request (an open notification socket re-authenticates on reconnect).
 
 ## Scope
 
 In scope:
 
-- **Server** (`cadence_server`): the public portfolio, DAG, repository browser,
-  proposal pages, and review UI; authentication and personal access tokens;
-  passkey registration and sign-in ceremonies, the account security page, and
-  `passkeys.js`; the `/sync/*` API, rate limiting, and body limits; the
-  meld/union pipeline; secret detection, quarantine, and incident handling;
-  action runs and artifact downloads; the Docker socket-proxy boundary.
-- **Daemon** (`cadence_daemon`): the Unix socket API, file watcher, commit and
-  doc queues, local SQLite state, and the sync client.
-- **Neovim plugin** (`cadence.nvim`): command handling and the socket client.
-- **Object store** (`Cadence.Shared.GitStore`, plus the server's
-  `Cadence.Server.Storage`): loose and pack v2/idx v2 parsing and writing, delta
-  application, pack indexes, the object cache, and the repacker, including any
-  path that reads outside the store, exhausts memory, or corrupts objects from a
-  crafted repository.
-- **Sync protocol:** project provisioning, push and pull, the existence
-  handshake, union submission, and conflict handling between daemon and server.
-- **Actions:** `actions/manifest.json` parsing, snapshot staging, container
-  limits, socket-proxy allowlists, log handling, and artifact collection.
+- **Server UI and API:** public portfolio, project DAG/repository browser,
+  Markdown rendering and syntax highlighting, proposal/review/run pages,
+  authentication, sessions, personal access tokens, passkeys/WebAuthn
+  ceremonies and `passkeys.js`, `/sync/*`, rate limits and body limits,
+  meld/union pipeline, secret detection/quarantine/incidents, action runs and
+  artifact downloads, and the Docker socket-proxy boundary.
+- **Daemon:** Unix-socket API, file watcher, hub discovery, commit/doc queues,
+  local SQLite state, and sync client.
+- **Neovim plugin:** command handling and socket client.
+- **Object store:** `Cadence.Shared.GitStore` and server `Storage` (loose and
+  pack v2/idx v2 parsing/writing, deltas, indexes, cache, repacker), including
+  path traversal, memory exhaustion, or object corruption from crafted repos.
+- **Sync protocol:** project provisioning, push/pull, existence handshake,
+  union submission, and conflict handling.
 
 Out of scope:
 
-- Issues that require an already-compromised host account, root on the server,
-  or control of the Docker daemon.
-- The accepted hackney 1.25.0, assent 0.2.13, ex_aws 2.6.1, and idna 6.1.1
-  advisories recorded in `.mix_audit.ignore` and `mix.exs`. They are ignored by
-  exact advisory ID, not by package. Report them again only with a concrete
-  exploit path through Cadence's usage: no SOCKS5 proxy, custom CA,
-  user-supplied query string, Apple OAuth strategy, or ExAws call is present,
-  and idna only resolves operator-configured hosts.
-- Known limitations that are already documented as deployment prerequisites
-  rather than defects, for example action containers share the host user
-  namespace and `/out` has no quota. See `CHANGELOG.md` (Known limitations).
-- Reports that consist only of scanner output with no demonstrated impact.
-- Content a user deliberately commits to their own repository. Cadence is a
-  source control system; the server's scanner and quarantine are mitigations,
-  not a guarantee.
+- Issues requiring an already-compromised host account, root on the server, or
+  control of the Docker daemon.
+- Accepted advisories recorded by exact ID in `.mix_audit.ignore` and
+  `apps/cadence_server/mix.exs`: hackney 1.25.0, assent 0.2.13, ex_aws 2.6.1,
+  and idna 6.1.1. They are re-reviewed by 2027-02-11. Report them again only
+  with a concrete exploit path through Cadence’s usage.
+- Documented limitations that are deployment prerequisites rather than defects
+  (for example action containers share the host user namespace and `/out` has
+  no quota). See [CHANGELOG.md](CHANGELOG.md).
+- Scanner output with no demonstrated impact.
+- Content a user deliberately commits to their own repository; secret scanning
+  and quarantine are mitigations, not a guarantee.
 
 ## Disclosure
 
-Reports are triaged in the order received; there is no formal response SLA and
-no bug bounty. Please allow a reasonable window to ship a fix before publishing
-details, and coordinate the disclosure date through the advisory. Once a fix is
-released, the advisory records the affected versions, the fix, and any
-mitigation.
+Reports are triaged in order received; there is no formal response SLA and no
+bug bounty. Please allow a reasonable window to ship a fix before publishing
+details, and coordinate the disclosure date through the advisory. Advisories
+record affected versions, the fix, and mitigations.
 
 ## See also
 
-- [README.md](README.md): what Cadence is and how to run it.
-- [CHANGELOG.md](CHANGELOG.md): known limitations that are prerequisites, not defects.
+- [README.md](README.md) — project overview.
+- [CHANGELOG.md](CHANGELOG.md) — release history and known limitations.

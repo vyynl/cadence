@@ -1,32 +1,50 @@
 # Demo
 
-[![Demo smoke](https://github.com/vyynl/cadence/actions/workflows/demo-smoke.yml/badge.svg)](https://github.com/vyynl/cadence/actions/workflows/demo-smoke.yml)
-
 A seeded, development-mode Cadence on <http://localhost:4000>: PostgreSQL plus a
 `MIX_ENV=dev` server that migrates and seeds itself on boot. It is not a
-deployment; the production stack is `docker-compose.yml`.
+deployment; use the production stack in [DEPLOY.md](DEPLOY.md) instead.
+
+## Run it
 
 ```bash
 docker compose -f docker-compose.demo.yml up -d --build
 docker compose -f docker-compose.demo.yml logs -f server
 ```
 
-The first build compiles the whole application, so it takes **10-15 minutes**
-before anything appears. The demo and production stacks both publish port 4000,
-so stop the production stack first (or change its `CAD_HTTP_PORT`) if both live
-on one host. When the logs show `Demo data ready`, open
-<http://localhost:4000> and sign in at `/sign-in` as `owner@demo.local` with
-password `cadence-demo`. The form then asks for a TOTP code:
+The first build compiles the whole application (typically 10–15 minutes). Wait
+for `Demo data ready`, then open <http://localhost:4000>. The demo and
+production stacks both publish port 4000; stop one or change its port if both
+run on the same host.
+
+Sign in at `/sign-in` with `owner@demo.local` / `cadence-demo`, then enter the
+TOTP code from:
 
 ```bash
 docker compose -f docker-compose.demo.yml exec server mix cadence.totp --email owner@demo.local
 ```
 
-`docker compose -f docker-compose.demo.yml down -v` wipes the database and the
-Git store. CI boots this stack on pull requests and pushes to `master`:
+Reset everything, including the database and Git store, with:
+
+```bash
+docker compose -f docker-compose.demo.yml down -v
+```
+
+## What to try
+
+- **Portfolio** (`/`) — switch spotlight tabs, filter projects with the top or
+  index search, hover recent-node charts, and toggle light/dark theme.
+- **Project overview** (`/p/cadence-demo`) — select nodes in the DAG, browse
+  directories and files, and open any `.md` file to see rendered Markdown with
+  syntax-highlighted fenced code.
+- **History and review** — browse paged history, open the meld proposal, and
+  inspect a run from the Runs tab.
+- **Quarantine** — the demo includes a secret-tainted snapshot that shows the
+  protected snapshot notice instead of content.
+
+CI builds and boots this stack on pull requests and pushes to `master`:
 [`demo-smoke.yml`](.github/workflows/demo-smoke.yml).
 
 ## See also
 
-- [DEPLOY.md](DEPLOY.md): the production stack.
-- [README.md](README.md): what Cadence is.
+- [DEPLOY.md](DEPLOY.md) — the production stack.
+- [README.md](README.md) — project overview and quick start.

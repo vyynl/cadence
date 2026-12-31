@@ -8,94 +8,78 @@ Notable changes to Cadence. The format follows
 
 ### Added
 
-- The daemon image's `setup` now verifies the configuration while the operator
-  is still at the prompt: it writes `daemon.env`, migrates, then calls the
-  server and reports `server authenticated`, a rejected token (`401`), an
-  untrusted certificate, or an unreachable URL (usually the missing `--network`).
-  Backed by `Cadence.Daemon.Release.check_connection/0`, which
-  `scripts/cadence-up.sh` uses too, so the mapping lives in one place.
-- `CAD_SESSION_COOKIE_SECURE` (`public` by default, or `always` / `never`): the
-  session and remember-me cookies are marked `Secure` only on the
-  `CAD_PUBLIC_URL` host, and only when that origin is HTTPS. A deployment can now
-  publish through a public domain and sign in over a LAN or Tailscale address
-  without a TLS terminator in front of the private leg.
-- `scripts/cadence-up.sh`: one command for the container flow. It runs `setup`
-  when there is no `daemon.env`, starts or reuses the container (refusing when
-  an existing one does not mount the project at its real path), retries
-  registration across the boot window, reports the server connection separately,
-  and prints the project URL as a clickable link. Idempotent; `--host` and
-  `--require-connection` cover the release and strict cases.
-- Daemon TLS trust for the server connection: `CAD_SYNC_CA_FILE` trusts a
-  private CA bundle (a `CAD_TLS_MODE=internal` server, a LAN install, or an
-  accepted inspecting proxy) and `CAD_SYNC_VERIFY_TLS=false` disables
-  verification, for both the sync client and the notification socket. A CA path
-  that is not a readable file stops the daemon at boot, and disabling
-  verification logs a warning.
-- The daemon image's `setup` now captures an optional LLM API key plus the
-  provider, model, and base URL, and stores them in `daemon.env` with the server
-  token. AI commit messages and doc automation can be enabled without putting
-  the key in `docker run -e`; leaving it blank keeps them off.
-- Project hub: `CAD_PROJECTS_ROOT` names a directory whose direct child
-  directories become projects automatically. The hub is stored in `daemon.env`
-  by `setup`, scanned once on boot and watched for new children, so a new
-  folder is committed and synced without a register call. A child that is a Git
-  repository imports its history with the existing importer; a plain directory
-  gets one imported snapshot of its current tree. Hidden entries and paths that
-  overlap an existing project are skipped; deleting or renaming a child does not
-  delete its project.
-- Imported history is now visibly flagged: nodes created by `mix cad.import` or
-  the project hub carry the `imported` flag, and project pages and the portfolio
-  show an imported badge. The flag is provenance, not a lifecycle state.
+- Complete web UI overhaul: Tailwind CSS 4 + DaisyUI 5 design system, esbuild
+  bundles via hex tasks (no Node/npm), responsive shell with desktop nav/user
+  menu, project/account tabs, mobile bottom tabs and More drawer, persisted
+  light/dark theme with View Transition wave, shared toasts/cards/skeletons/
+  pagers, and restyled portfolio, history, project DAG/repository, review, run,
+  auth, account, token (script-free), and error pages. Motion honors
+  `prefers-reduced-motion`.
+- Project-focused portfolio: spotlight switcher with real recent-node charts
+  (neutral theme-aware curves, branch lanes, tooltips, connected-edge hover,
+  direct node links), activity-ordered cards with whole-card targets, and a
+  centered fuzzy search synced with the index search.
+- Project workspace: curved DAG rail with drafting-grid panel and neutral
+  edges, node/file/breadcrumb patches accelerated to local region blooms with
+  smooth height/scroll easing (including async History/run pagination), and
+  immediate pane swaps. Clicked Markdown files render through the same
+  sanitized MDEx pipeline as READMEs; fenced code blocks are highlighted
+  server-side by MDEx’s Lumis engine with light/dark themes (`lumis_wasm_*`
+  parsers: common bundle plus Lua and Mermaid). Script-free token pages and CSP
+  (`script-src 'self'`) are preserved.
+- Browser asset commands: `mix assets.setup`, `mix assets.build`, and
+  `mix assets.deploy`; generated CSS/JS under `priv/static/{css,js}/` are
+  git-ignored and built by CI, Docker images, and the documented gate.
+- Project hub: a projects root auto-registers direct child directories; Git
+  children import history and plain directories get one snapshot; imported
+  nodes carry the `imported` flag and project/portfolio badges. Hidden entries
+  and overlapping paths are skipped.
+- Daemon `setup` validates the server connection while prompting, stores an
+  optional LLM configuration, and supports private CA bundles and verification
+  control for the sync client and notification socket.
+- `CAD_SESSION_COOKIE_SECURE` controls where session/remember-me cookies are
+  marked `Secure`, allowing public links with private LAN/Tailscale sign-in.
+- `scripts/cadence-up.sh`: idempotent container flow that sets up, starts or
+  reuses the daemon, registers a project, and reports the connection.
+- Byte-bounded daemon sync push batches with cross-node and cross-clump object
+  dedupe, plus 413 short backoff and actionable logs (`CAD_SYNC_PUSH_MAX_BYTES`,
+  default 32 MiB).
 
 ### Changed
 
-- The daemon quickstart is remote-first: the copy-paste `docker run` commands
-  target the server reached through `setup`, with no `--network` flag. The
-  same-machine evaluation stack keeps the `cadence_default` /
-  `cadence-prod_default` variant as an explicit note (`README.md`, `DAEMON.md`,
-  `TROUBLESHOOTING.md`). Registering from a fresh clone still needs
-  `mix deps.get && mix compile` first.
-- `examples/minimal.yaml` exposes the four `CAD_LLM_*` variables like the full
-  compose file, and the README/DEPLOY docs explain that the server needs the
-  key for melds and the daemon for commit messages and docs.
-- `DEPLOY.md` has a "Public domain with private access" section: the public
-  origin builds the links, `CAD_SERVER_URL` may be a LAN or Tailscale address,
-  and `CAD_SESSION_COOKIE_SECURE` decides where the cookie is hardened.
-  `DAEMON.md` and `README.md` follow the same split, the daemon image's `setup`
-  prompt now accepts a private address, and `TROUBLESHOOTING.md` covers a page
-  whose panels stay on "Loading…".
-- The daemon image's `setup` and start output is colour-coded (bold headings,
-  dim hints, red errors) on a terminal, and plain when piped, when `NO_COLOR` is
-  set, or when `TERM=dumb`.
+- Web typography uses one UI sans; Cascadia Mono is reserved for Markdown code
+  and direct views of non-Markdown repository files. Clicked Markdown files are
+  rendered prose, not source.
+- Navigation uses cross-document View Transitions with the old page pinned
+  until the circular reveal completes, inline critical transition CSS in
+  `<head>`, and `vt-arrival` to avoid intro replays. Firefox/Zen now runs the
+  same reveal without a blank/dark flash.
+- Daemon quickstart is remote-first; same-machine server networking and exact
+  mount-path rules are documented separately.
+- Root documentation rewritten as concise, task-oriented guides. The published
+  surface remains the root `*.md` files plus `examples/`; env descriptions live
+  only in `.env.example` and `.env.daemon.example`. README screenshots refreshed
+  with the portfolio dashboard, updated project overview (including highlighted
+  Markdown code), and the existing Neovim sync capture.
 
 ### Fixed
 
-- `scripts/cadence-up.sh` accepts a project mounted through a **parent** (the
-  documented `-v "$HOME:$HOME"` flow) instead of demanding the project itself as
-  a bind destination, and it takes the printed page link from `CAD_PUBLIC_URL`
-  when that is set, because `CAD_SERVER_URL` is usually a compose service name
-  (`http://cadence:4000`) that no browser resolves.
-- Daemon helpers name the socket instead of crashing when it is missing or has
-  no listener: `Release.register/4`, `Release.import/2`, and every `mix cad.*`
-  task now report `cadence daemon unreachable at <path>: :econnrefused` (or
-  `:enoent`) instead of a bare `MatchError`, so a `docker run -d` that has not
-  finished binding its socket reads as "retry" rather than as a crash.
-- The daemon quickstart no longer assumes a local server. The copy-paste
-  `docker run` commands target the remote `CAD_SERVER_URL` entered in `setup`
-  and carry no `--network` flag; the all-in-one evaluation stack's
-  `cadence_default` / `cadence-prod_default` variant is now an explicit
-  same-machine note. `setup`'s unreachable hint no longer claims a network flag
-  is always missing.
+- `scripts/cadence-up.sh` accepts projects mounted through a parent directory
+  and prints the public page link from the server’s public origin.
+- Daemon helpers report `cadence daemon unreachable at <path>` instead of
+  crashing when the socket is missing or not yet listening.
+- Cross-document and local-region transitions no longer snap scroll to top,
+  overlap/ghost panes, or clip late async results.
+- `/health` and migration/bootstrap failures now surface clear next steps in
+  troubleshooting and logs.
 
 ### Security
 
 - Updated `ash` to 3.38.1, `phoenix` to 1.8.17, `phoenix_live_view` to 1.2.15,
-  `db_connection` to 2.10.3, and their resolved transitives for published
-  advisories. The remaining `ex_aws` and `idna` advisories are accepted by exact
-  advisory ID: `axiom_ai` (latest) pins `hackney` to 1.x, which blocks the
-  patched `ex_aws`/`idna` releases. `ex_aws` is unreachable (Cadence never calls
-  it) and `idna` only sees operator-configured hosts. The rationale and
-  re-review date are in `.mix_audit.ignore` and `SECURITY.md`.
+  `db_connection` to 2.10.3, and resolved transitives for published advisories.
+  The remaining `ex_aws` and `idna` advisories are accepted by exact advisory
+  ID; rationale and re-review date are in `.mix_audit.ignore` and
+  [SECURITY.md](SECURITY.md).
 
 ## [1.1.0] - 2026-11-18
 

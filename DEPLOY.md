@@ -1,103 +1,93 @@
 # Deploying Cadence
 
 One Compose file runs the published image: no local build, no host scripting,
-no `openssl`; secrets are generated in a volume on first start. Configuration is
-[`.env.example`](.env.example).
+and secrets are generated into a volume on first start. Every setting is
+documented in [`.env.example`](.env.example).
+
+## Quick start
 
 ```bash
-cp .env.example .env         # set CAD_PUBLIC_URL and CAD_ADMIN_EMAIL
+cp .env.example .env        # edit the two required values
 docker compose up -d
-docker compose logs secrets  # first-admin password, printed once
+docker compose logs secrets # first-admin password, printed once
 ```
 
-Then sign in as `CAD_ADMIN_EMAIL`, enroll TOTP, and delete `CAD_ADMIN_PASSWORD`.
+Open <http://localhost:4000>, sign in as the admin account, enroll TOTP, and
+remove any `CAD_ADMIN_PASSWORD` you put in `.env`. `GET /health` returns
+`{"status":"ok"}` once the stack is ready.
 
-## AI features (optional)
-
-Generated commit messages, doc automation, and meld conflict resolution use the
-four `CAD_LLM_*` variables in [`.env.example`](.env.example). Set
-`CAD_LLM_API_KEY` on the server (for melds) and on the daemon (for commits and
-docs). A blank key disables them: commits still land, docs are skipped, and a
-conflicting union fails with an incident. `CAD_LLM_BASE_URL` accepts any
-OpenAI-compatible endpoint, including a local model.
+The `migrate` and `bootstrap` services run on every `up` and are idempotent, so
+the app never starts against an unmigrated database.
 
 ## Layouts
 
-| You have | Run |
+| Situation | Use |
 |---|---|
-| A DNS name and ports 80/443 free | `docker compose --profile tls up -d` |
-| TrueNAS SCALE or Portainer, paste-a-stack | [`examples/truenas.yaml`](examples/truenas.yaml) |
-| An existing reverse proxy | [`examples/behind-existing-proxy.yaml`](examples/behind-existing-proxy.yaml) |
-| One machine, evaluation only | [`examples/localhost.yaml`](examples/localhost.yaml) |
+| Production stack (Docker actions, socket proxy, optional Caddy TLS) | [`docker-compose.yml`](docker-compose.yml) |
+| One host over HTTP loopback, no actions | [`examples/localhost.yaml`](examples/localhost.yaml) |
+| Paste-a-stack minimal (Portainer / TrueNAS stack editor) | [`examples/minimal.yaml`](examples/minimal.yaml) |
+| Paste-a-stack with Caddy and actions (TrueNAS SCALE) | [`examples/truenas.yaml`](examples/truenas.yaml) |
+| Existing reverse proxy (Traefik, nginx, ingress) | [`examples/behind-existing-proxy.yaml`](examples/behind-existing-proxy.yaml) |
+| Bundled TLS | `docker compose --profile tls up -d` (see the TLS settings in `.env.example`) |
 
-## Image sources
+`docker-compose.yml`, `examples/truenas.yaml`, and
+`examples/behind-existing-proxy.yaml` include the allowlisted Docker API proxy;
+never mount the raw Docker socket into the app container. `examples/minimal.yaml`
+and `examples/localhost.yaml` disable actions. To disable actions in the full
+stack, set `CAD_ACTIONS_ENABLED=false` in `.env`.
+
+## Images and tags
 
 GHCR is canonical: `ghcr.io/vyynl/cadence` (server) and
-`ghcr.io/vyynl/cadence-daemon`. The same images are mirrored to Docker Hub
-(`vyynl/cadence`, `vyynl/cadence-daemon`) by
-`.github/workflows/publish-dockerhub.yml`, which needs the repository secrets
-`DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. Both channels carry the same tags:
-`latest` and `edge` on `master`, `v*` and `latest` on a version tag, and
-`sha-<12>` on every build. Point the stack at the mirror with
-`CAD_SERVER_IMAGE=docker.io/vyynl/cadence:latest`.
+`ghcr.io/vyynl/cadence-daemon`. The same tags are mirrored to Docker Hub
+(`vyynl/cadence`, `vyynl/cadence-daemon`) when the repository secrets are set.
+
+Tags: `latest` and `edge` on `master`, `v*` and `latest` on a release tag, and
+`sha-<12>` on every build. Keep the `v` in release tags (`:v1.1.0`). Pin a tag
+or digest for reproducible upgrades; `latest` moves.
 
 ## Public domain with private access
 
-The public origin and the address you work at can differ. `CAD_PUBLIC_URL` is
-the origin the server **publishes**: proposal links, canonical metadata, the
-passkey origin, and the only host whose session cookie is marked `Secure`. It
-does not have to be where you sign in, and it is not where the daemon syncs.
+The public origin used for links, passkeys, and metadata can differ from the
+address you sign in at and the address the daemon syncs to. The three settings
+involved are documented in [`.env.example`](.env.example) (server) and
+[`.env.daemon.example`](.env.daemon.example) (daemon).
 
-Three independent settings make the split work:
-
-| Setting | Lives on | Meaning |
-|---|---|---|
-| `CAD_PUBLIC_URL` | server | the published origin; generated links always use it |
-| `CAD_SESSION_COOKIE_SECURE` | server | `public` (default) marks only that host, `always`, or `never` |
-| `CAD_SERVER_URL` | daemon | where the daemon syncs; a private address is fine |
-
-The daemon side needs nothing extra: proposal links arrive from the server
-already built from `CAD_PUBLIC_URL`, so `:CadProposals` and share links stay
-public while sync runs over the private address.
-
-### Tailscale
-
-Recommended, because the certificate is trusted, so the cookie rule never comes
-up:
+### Tailscale (recommended)
 
 ```bash
 tailscale serve --bg --https=443 http://127.0.0.1:4000
 # browse https://<node>.<tailnet>.ts.net
 ```
 
-Requires HTTPS certificates enabled for the tailnet (admin console, DNS). Serve
-is tailnet-only; `tailscale funnel` would publish it instead.
+`tailscale serve` is tailnet-only and provides a trusted certificate (HTTPS
+certificates must be enabled in the tailnet admin console). Use
+`tailscale funnel` only if you intend to publish it.
 
 ### LAN over HTTP
 
-```bash
-CAD_HTTP_BIND=0.0.0.0      # in .env; exposes plain HTTP, so firewall it
-CAD_SESSION_COOKIE_SECURE=public    # the default, stated for clarity
-# browse http://192.168.1.10:4000
-```
-
-A private host gets a **non-`Secure`** cookie by design: a browser will not keep
-a `Secure` cookie over plain HTTP, and the alternative is a page that loads with
-every panel stuck on "Loading…". Keep that leg on a network you trust, or use
-Tailscale/your own TLS and leave the setting alone.
+Set `CAD_HTTP_BIND=0.0.0.0` in `.env` and firewall the port, then browse
+`http://<lan-ip>:4000`. The default session-cookie policy allows a non-`Secure`
+cookie from a private host; that is required for sign-in over plain HTTP. If
+you see the app load but panels stay on “Loading…”, see
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ### Daemon
 
+Point the daemon at a reachable private address; a Tailscale or LAN URL works
+over plain HTTP inside a trusted network, and the server still builds public
+links from its own public origin.
+
 ```bash
-CAD_SERVER_URL=http://100.107.198.51:4000   # tailnet address, no trailing slash
+# in .env.daemon
+CAD_SERVER_URL=http://100.107.198.51:4000
 CAD_AUTH_TOKEN=cad_...
 ```
 
-`http` also switches the notification socket to `ws`. The daemon container must
-be able to route to the address (the tailnet IP works from a bridge network;
-`localhost` does not mean the server container).
-
 ## Backup and restore
+
+Back up the database and Git/artifact volumes together; metadata without its
+objects is unusable.
 
 ```bash
 docker compose exec postgres pg_dump -U cadence cadence > cadence.sql
@@ -105,26 +95,23 @@ docker run --rm -v cadence-prod_cadence_data:/data -v "$PWD":/backup alpine \
   tar czf /backup/cadence-data.tgz -C /data .
 ```
 
-Dump and Git objects belong together, or the metadata points at data you no
-longer have. Restore into an empty stack: `up -d postgres`, `psql` the dump,
-untar the archive, `up -d`.
+Restore into an empty stack: start Postgres, load the SQL dump, extract the
+data archive into `/data`, then `docker compose up -d`.
 
-## Upgrade
+## Upgrades
 
 ```bash
 CAD_SERVER_IMAGE=ghcr.io/vyynl/cadence:v1.1.0 docker compose pull
 CAD_SERVER_IMAGE=ghcr.io/vyynl/cadence:v1.1.0 docker compose up -d
 ```
 
-Tag names keep the `v` (the workflow publishes the tag exactly as pushed), so
-`:v1.1.0` is a release; `:latest` moves on every `master` build and every
-version tag. A digest (`@sha256:…`) is the immutable choice.
-
-`migrate` and `bootstrap` run on every `up` and are idempotent, so the app never
-starts against an unmigrated database. Rollback is not automated: restore a
-backup, and never point two running stacks at one database.
+`migrate` and `bootstrap` run again on `up` and are idempotent. Rollback is not
+automated: restore a backup, and never point two running stacks at one
+database.
 
 ## See also
 
-- [TROUBLESHOOTING.md](TROUBLESHOOTING.md): first boot, `/health` 502, passkeys.
-- [README.md](README.md): what Cadence is and how to run it locally.
+- [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — `/health` 502, passkeys, WebSocket,
+  daemon networking, TLS interception.
+- [DAEMON.md](DAEMON.md) — run and configure the daemon.
+- [README.md](README.md) — project overview and local quick start.
