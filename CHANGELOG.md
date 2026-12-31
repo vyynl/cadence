@@ -101,8 +101,8 @@ Notable changes to Cadence. The format follows
   with the portfolio dashboard (including the “Powered by Cadence” footer),
   the new **Dashboard Config** screen, a web UX walkthrough GIF (profile crop,
   palette switch, block hover preview, Bio add/drag, save/public update), the
-  updated project overview (including highlighted Markdown code), and the
-  existing Neovim sync capture. Demo,
+  updated project overview (including highlighted Markdown code). The README
+  now focuses on the web UI; the old Neovim sync capture was removed. Demo,
   architecture, deployment, security, and development docs cover Dashboard
   Config, block variants, profile picture upload/crop, and sanitized Note
   Markdown.

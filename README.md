@@ -52,18 +52,17 @@ Every direct child of the hub is registered automatically. Git repositories
 import their history (`imported` flag); plain directories get one snapshot of
 the current tree, then normal watching. From a checkout, `scripts/cadence-up.sh`
 does setup, start, and registration in one command. See [DAEMON.md](DAEMON.md)
-for compose/release installs, manual registration, Neovim, and `mix cad.tui`.
+for compose/release installs, the project hub, and manual registration.
 
 ## What’s in the box
 
 - **Portfolio dashboard** — project spotlight with real recent-node charts,
   activity-ordered cards, fuzzy search, and a persisted light/dark theme.
-  Site admins customize palette, branding, favicon, profile picture, and a
-  draggable block layout from **Dashboard Config** (`/account/portfolio`):
-  Bio blocks (with profile photo, upload/link, and crop/zoom), automated
-  stats/activity, Markdown notes, and project blocks, with hover previews for
-  each block variation. Profile pictures are also managed from Account
-  settings.
+- **Dashboard Config** — admin-only Portfolio Studio (`/account/portfolio`):
+  curated and custom RGB palettes, logo/favicon colors, site/banner branding,
+  profile picture upload/link/crop, and a draggable block layout with Bio,
+  automated stats/activity, Markdown Note, and project blocks, hover variation
+  previews, and a live preview. Defaults preserve the original dashboard.
 - **Project workspace** — read-only DAG rail, node pane, repository browser,
   rendered README and Markdown files (syntax-highlighted code), and paged
   history.
@@ -72,8 +71,6 @@ for compose/release installs, manual registration, Neovim, and `mix cad.tui`.
 - **Review and automation** — meld/union proposals, optional AI commit
   messages and docs updates, quarantine/redaction scanning, and Docker actions
   through an allowlisted socket proxy.
-- **Clients** — the Neovim plugin (`cadence.nvim`) and the SSH-friendly terminal
-  UI (`mix cad.tui`).
 - **Accounts** — operator-created users, Argon2id passwords, mandatory TOTP,
   recovery codes, optional passkeys/OAuth, DB-backed sessions, and hashed
   daemon tokens.
@@ -100,7 +97,7 @@ Seeded server at <http://localhost:4000>; credentials and tour are in
 | Document | Contents |
 |---|---|
 | [DEPLOY.md](DEPLOY.md) | Production stack, layouts, TLS, private access, backups, upgrades |
-| [DAEMON.md](DAEMON.md) | Container, compose, and release installs; projects; Neovim/TUI |
+| [DAEMON.md](DAEMON.md) | Container, compose, and release installs; project hub; registration |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, DAG, sync/proposals, auth, storage |
 | [DEMO.md](DEMO.md) | Seeded demo stack and walkthrough |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Toolchain, assets, tests, merge gate |
@@ -117,8 +114,6 @@ Seeded server at <http://localhost:4000>; credentials and tour are in
 ![Dashboard Config walkthrough: crop a profile picture, switch palette, hover a block variation preview, add a Bio block, drag it to the top, save, and see it on the public portfolio](.github/assets/studio-ux.gif)
 
 ![Cadence project overview: DAG rail beside a rendered repository snapshot with syntax-highlighted Markdown code](.github/assets/dag-ui.png)
-
-![Editing in Neovim, moving the session pointer in the DAG picker, and syncing the new node](.github/assets/sync.gif)
 
 ## License
 
