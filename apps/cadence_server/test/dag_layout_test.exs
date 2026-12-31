@@ -195,7 +195,7 @@ defmodule Cadence.ServerWeb.DAGLayoutTest do
 
       assert layout.orientation == :horizontal
       assert layout.width >= 400
-      assert layout.height >= 172
+      assert layout.height >= 150
       assert layout.break_lines == []
 
       [a, b, c] = layout.nodes

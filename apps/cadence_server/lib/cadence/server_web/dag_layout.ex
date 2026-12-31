@@ -16,10 +16,10 @@ defmodule Cadence.ServerWeb.DAGLayout do
   @margin_x 24
   @margin_y 24
   @default_max_columns 10
-  @horizontal_layer_spacing 82
-  @horizontal_min_width 1200
-  @horizontal_min_height 172
-  @horizontal_lane_spacing 42
+  @horizontal_layer_spacing 72
+  @horizontal_min_width 600
+  @horizontal_min_height 150
+  @horizontal_lane_spacing 34
   @flag_priority [:broken, :"in-progress", :sandbox, :functioning, :imported]
 
   @doc """
@@ -31,7 +31,7 @@ defmodule Cadence.ServerWeb.DAGLayout do
     * `:max_columns` — vertical layout nodes per band before wrapping (default 10)
     * `:orientation` — `:vertical` (default, depth top-to-bottom) or `:horizontal`
       (depth left-to-right, horizontal strip in the project home)
-    * `:min_width` — minimum horizontal canvas width (default 1200)
+    * `:min_width` — minimum horizontal canvas width (default 600)
   """
   @spec layout([map() | struct()], keyword()) :: map()
   def layout(nodes, opts \\ []) do
