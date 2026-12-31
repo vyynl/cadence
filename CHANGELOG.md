@@ -75,6 +75,9 @@ Notable changes to Cadence. The format follows
 
 ### Changed
 
+- Spotlight switches keep the circular View Transition bloom and now ease the
+  live block's height over the same 560ms timing, so the page below moves
+  smoothly instead of jumping when switching between shorter/taller projects.
 - Project primers and curated Spotlight: projects now have a short description
   (1–2 sentences, max 240 characters) shown under the project title and in the
   dashboard Spotlight, editable by owners/trusted members from the project

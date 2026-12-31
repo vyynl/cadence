@@ -37,10 +37,67 @@ const installSpotlight = () => {
     return url
   }
 
+  const SPOTLIGHT_DURATION_MS = 560
+  const SPOTLIGHT_EASE = "cubic-bezier(0.25, 0.8, 0.25, 1)"
+  let activeTransition = null
+  let activeHeightAnimation = null
+  let queuedSwitch = null
+
+  const clearHeightAnimation = () => {
+    if (activeHeightAnimation) {
+      activeHeightAnimation.cancel()
+      activeHeightAnimation = null
+    }
+    spotlight.style.removeProperty("height")
+  }
+
+  const animateHeight = (fromHeight, toHeight) => {
+    clearHeightAnimation()
+
+    if (
+      reducedMotion() ||
+      !Number.isFinite(fromHeight) ||
+      !Number.isFinite(toHeight) ||
+      Math.abs(toHeight - fromHeight) < 0.5
+    ) {
+      return
+    }
+
+    spotlight.style.height = `${fromHeight}px`
+    const animation = spotlight.animate(
+      [{height: `${fromHeight}px`}, {height: `${toHeight}px`}],
+      {
+        duration: SPOTLIGHT_DURATION_MS,
+        easing: SPOTLIGHT_EASE,
+        fill: "both"
+      }
+    )
+    activeHeightAnimation = animation
+
+    const finish = () => {
+      if (activeHeightAnimation !== animation) return
+      activeHeightAnimation = null
+      spotlight.style.height = `${toHeight}px`
+      animation.cancel()
+      spotlight.style.removeProperty("height")
+    }
+
+    if (animation.finished && animation.finished.then) {
+      animation.finished.then(finish, finish)
+    } else {
+      window.setTimeout(finish, SPOTLIGHT_DURATION_MS + 40)
+    }
+  }
+
   const switchTo = (slug, origin) => {
     if (!hasPanel(slug)) return
     const current = panels.find((panel) => !panel.hidden)
     if (current && current.dataset.projectSlug === slug) return
+
+    if (activeTransition) {
+      queuedSwitch = {slug, origin}
+      return
+    }
 
     const url = urlFor(slug)
     window.history.pushState({project: slug}, "", url)
@@ -49,6 +106,9 @@ const installSpotlight = () => {
       activate(slug)
       return
     }
+
+    const fromHeight = spotlight.getBoundingClientRect().height
+    clearHeightAnimation()
 
     const rect = spotlight.getBoundingClientRect()
     const point = origin || {
@@ -72,17 +132,45 @@ const installSpotlight = () => {
     )
     document.documentElement.classList.add("spotlight-local-vt")
 
+    let toHeight = null
     let transition
     try {
-      transition = document.startViewTransition(() => activate(slug))
+      transition = document.startViewTransition(() => {
+        activate(slug)
+        toHeight = spotlight.getBoundingClientRect().height
+      })
     } catch (_error) {
       document.documentElement.classList.remove("spotlight-local-vt")
       activate(slug)
       return
     }
 
-    const cleanup = () =>
+    activeTransition = transition || {finished: Promise.resolve()}
+
+    // The View Transition snapshots capture old/new content for the circular
+    // bloom; animate the live element's box height alongside that same timing
+    // so the page below moves continuously instead of jumping when the new
+    // panel is shorter or taller.
+    if (transition && transition.ready && transition.ready.then) {
+      transition.ready
+        .then(() => {
+          if (activeTransition !== transition || toHeight === null) return
+          animateHeight(fromHeight, toHeight)
+        })
+        .catch(() => {})
+    }
+
+    const cleanup = () => {
+      if (activeTransition === transition) activeTransition = null
       document.documentElement.classList.remove("spotlight-local-vt")
+
+      if (queuedSwitch) {
+        const next = queuedSwitch
+        queuedSwitch = null
+        switchTo(next.slug, next.origin)
+      }
+    }
+
     if (transition && transition.finished) {
       transition.finished.then(cleanup, cleanup)
     } else {
