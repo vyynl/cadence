@@ -151,11 +151,14 @@ Notable changes to Cadence. The format follows
 
 ### Security
 
-- Updated `ash` to 3.38.1, `phoenix` to 1.8.17, `phoenix_live_view` to 1.2.15,
-  `db_connection` to 2.10.3, and resolved transitives for published advisories.
-  The remaining `ex_aws` and `idna` advisories are accepted by exact advisory
-  ID; rationale and re-review date are in `.mix_audit.ignore` and
-  [SECURITY.md](SECURITY.md).
+- Updated `ash` to 3.43.2, `phoenix` to 1.8.19, `phoenix_live_view` to 1.2.18,
+  `plug` to 1.21.0, `postgrex` to 0.23.1, `mdex` to 0.16.1 with explicit
+  `mdex_native` 0.5.1 parser, `ecto`/`ecto_sql` to 3.15.0, `ecto_sqlite3` to
+  0.27.0, and the remaining flagged transitives (`ash_authentication`,
+  `ash_phoenix`, `ash_postgres`, `ash_sql`, `decimal`, `hpax`, `mint`,
+  `yaml_elixir`) to patched releases. The remaining `hackney`, `assent`,
+  `ex_aws`, and `idna` advisories are accepted by exact advisory ID; rationale
+  and re-review date are in `.mix_audit.ignore` and [SECURITY.md](SECURITY.md).
 
 ## [1.1.0] - 2026-11-18
 

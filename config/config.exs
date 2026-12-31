@@ -42,6 +42,7 @@ config :esbuild,
 
 # Markdown code-block highlighting uses MDEx's built-in Lumis engine; the
 # lumis_wasm_* language packages in cadence_server supply the parsers.
+config :mdex, parser: MDExNative
 config :mdex_native, syntax_highlighter: :lumis
 
 config :ash, default_string_length_count: :codepoints
