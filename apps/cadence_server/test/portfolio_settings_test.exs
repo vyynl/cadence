@@ -128,12 +128,14 @@ defmodule Cadence.Server.PortfolioSettingsTest do
       css = PortfolioSettings.theme_css(custom)
       assert css =~ "--color-primary:#336699"
       assert css =~ "--color-accent:#336699"
-      assert css =~ "[data-theme=dark]"
-      assert css =~ "prefers-color-scheme:dark"
+      assert css =~ ":root,[data-theme=dark]{--color-primary:#89a6c4"
+      assert css =~ "[data-theme=light]{--color-primary:#336699"
+      refute css =~ "prefers-color-scheme"
 
       preview = PortfolioSettings.preview_css(custom)
-      assert preview =~ "[data-studio-preview]"
-      assert preview =~ "#336699"
+      assert preview =~ "[data-studio-preview]{--color-primary:#89a6c4"
+      assert preview =~ "html[data-theme=light] [data-studio-preview]{--color-primary:#336699"
+      refute preview =~ "prefers-color-scheme"
     end
   end
 

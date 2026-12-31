@@ -1307,13 +1307,20 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
     # Phoenix and LiveView are bundled by esbuild from umbrella deps; the old
     # vendor plugs are gone.
     assert conn |> get("/assets/js/app.js") |> response(200) =~ "LiveSocket"
-    assert conn |> get("/assets/js/theme.js") |> response(200) =~ "cadence:theme"
+
+    theme = conn |> get("/assets/js/theme.js") |> response(200)
+    assert theme =~ "cadence:theme"
+    assert theme =~ "storedTheme() || \"dark\""
+    refute theme =~ "prefers-color-scheme"
+
     assert conn |> get("/assets/js/passkeys.js") |> response(200) =~ "passkeys"
 
     css = conn |> get("/assets/css/app.css") |> response(200)
     assert css =~ "--color-base-100"
     assert css =~ ".project-home"
     assert css =~ ".dag-rail"
+    assert css =~ "color-scheme: dark"
+    refute css =~ "prefers-color-scheme"
 
     # Normal pages load the early theme initializer; token pages do not (their
     # script-free assertion lives in token_controller_flow_test).

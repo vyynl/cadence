@@ -192,10 +192,8 @@ defmodule Cadence.ServerWeb.ShellComponentsTest do
       refute html =~ "/assets/js/theme.js"
       refute html =~ "data-theme-option"
 
-      assert html =~
-               ~s|name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)"|
-
-      assert html =~ ~s|name="theme-color" content="#151618" media="(prefers-color-scheme: dark)"|
+      assert html =~ ~s|<meta name="theme-color" content="#151618">|
+      refute html =~ ~s|media="(prefers-color-scheme:|
       assert html =~ "site-header"
       assert html =~ ~s(aria-label="Account menu for token-shell@example.com")
       assert html =~ ~s(id="more-drawer-panel")

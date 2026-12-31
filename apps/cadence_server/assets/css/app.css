@@ -17,7 +17,7 @@
 
 @plugin "../vendor/daisyui-theme" {
   name: "light";
-  default: true;
+  default: false;
   prefersdark: false;
   color-scheme: "light";
   --color-base-100: oklch(97% 0.003 260);
@@ -52,8 +52,8 @@
 
 @plugin "../vendor/daisyui-theme" {
   name: "dark";
-  default: false;
-  prefersdark: true;
+  default: true;
+  prefersdark: false;
   color-scheme: "dark";
   --color-base-100: oklch(20% 0.004 260);
   --color-base-200: oklch(24% 0.005 260);
@@ -133,7 +133,9 @@
     --surface-border: color-mix(in oklab, var(--color-base-content) 12%, transparent);
   }
 
-  /* Semantic tokens. AA contrast measured on base-100 / base-200:
+  /* Semantic tokens. Dark is the default (including script-free token pages);
+     an explicit data-theme="light" chooses the light values. AA contrast
+     measured on base-100 / base-200:
      light: approved-text 7.41/6.77, pending+high-text 6.94/6.35,
      rejected+critical-text 7.41/6.77, imported-text 7.42/6.79,
      pinned-text 8.23/7.53, muted 7.76/7.10;
@@ -141,37 +143,6 @@
      rejected+critical 5.83/5.29, imported 8.40/7.63, pinned 6.98/6.34,
      muted 7.30/6.63. Re-derive if the palette changes. */
   :root,
-  [data-theme="light"] {
-    --bg: var(--color-base-100);
-    --fg: var(--color-base-content);
-    --muted: oklch(42% 0.01 260);
-    --line: var(--color-base-300);
-    --accent: var(--color-primary);
-    --surface: var(--color-base-100);
-    --surface-2: var(--color-base-200);
-    --shadow:
-      0 1px 2px color-mix(in oklab, var(--color-base-content) 8%, transparent),
-      0 8px 24px color-mix(in oklab, var(--color-base-content) 8%, transparent);
-    --functioning: oklch(54% 0.13 150);
-    --in-progress: oklch(62% 0.13 75);
-    --broken: oklch(54% 0.18 28);
-    --sandbox: oklch(55% 0.04 260);
-    --imported: oklch(54% 0.09 210);
-    --pinned: oklch(52% 0.15 300);
-    --severity-critical: var(--broken);
-    --severity-high: var(--in-progress);
-    --status-pending: var(--in-progress);
-    --status-approved: var(--functioning);
-    --status-rejected: var(--broken);
-    --severity-critical-text: oklch(45% 0.16 28);
-    --severity-high-text: oklch(45% 0.1 75);
-    --status-pending-text: oklch(45% 0.1 75);
-    --status-approved-text: oklch(42% 0.1 150);
-    --status-rejected-text: oklch(45% 0.16 28);
-    --imported-text: oklch(42% 0.08 210);
-    --pinned-text: oklch(42% 0.13 300);
-  }
-
   [data-theme="dark"] {
     --bg: var(--color-base-100);
     --fg: var(--color-base-content);
@@ -203,38 +174,35 @@
     --pinned-text: var(--pinned);
   }
 
-  /* Token pages load no script and set no data-theme; follow the OS. */
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme]) {
-      --bg: var(--color-base-100);
-      --fg: var(--color-base-content);
-      --muted: oklch(72% 0.008 260);
-      --line: var(--color-base-300);
-      --accent: var(--color-primary);
-      --surface: var(--color-base-100);
-      --surface-2: var(--color-base-200);
-      --shadow:
-        0 1px 2px color-mix(in oklab, #000 35%, transparent),
-        0 8px 24px color-mix(in oklab, #000 30%, transparent);
-      --functioning: oklch(72% 0.13 150);
-      --in-progress: oklch(78% 0.12 80);
-      --broken: oklch(68% 0.17 28);
-      --sandbox: oklch(72% 0.04 260);
-      --imported: oklch(75% 0.09 210);
-      --pinned: oklch(72% 0.13 300);
-      --severity-critical: var(--broken);
-      --severity-high: var(--in-progress);
-      --status-pending: var(--in-progress);
-      --status-approved: var(--functioning);
-      --status-rejected: var(--broken);
-      --severity-critical-text: var(--broken);
-      --severity-high-text: var(--in-progress);
-      --status-pending-text: var(--in-progress);
-      --status-approved-text: var(--functioning);
-      --status-rejected-text: var(--broken);
-      --imported-text: var(--imported);
-      --pinned-text: var(--pinned);
-    }
+  [data-theme="light"] {
+    --bg: var(--color-base-100);
+    --fg: var(--color-base-content);
+    --muted: oklch(42% 0.01 260);
+    --line: var(--color-base-300);
+    --accent: var(--color-primary);
+    --surface: var(--color-base-100);
+    --surface-2: var(--color-base-200);
+    --shadow:
+      0 1px 2px color-mix(in oklab, var(--color-base-content) 8%, transparent),
+      0 8px 24px color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    --functioning: oklch(54% 0.13 150);
+    --in-progress: oklch(62% 0.13 75);
+    --broken: oklch(54% 0.18 28);
+    --sandbox: oklch(55% 0.04 260);
+    --imported: oklch(54% 0.09 210);
+    --pinned: oklch(52% 0.15 300);
+    --severity-critical: var(--broken);
+    --severity-high: var(--in-progress);
+    --status-pending: var(--in-progress);
+    --status-approved: var(--functioning);
+    --status-rejected: var(--broken);
+    --severity-critical-text: oklch(45% 0.16 28);
+    --severity-high-text: oklch(45% 0.1 75);
+    --status-pending-text: oklch(45% 0.1 75);
+    --status-approved-text: oklch(42% 0.1 150);
+    --status-rejected-text: oklch(45% 0.16 28);
+    --imported-text: oklch(42% 0.08 210);
+    --pinned-text: oklch(42% 0.13 300);
   }
 
   html {
@@ -3459,7 +3427,10 @@
 
     .studio-preview-panel {
       position: sticky;
-      top: 5rem;
+      top: calc(var(--site-header-height, 7.125rem) + 1rem);
+      max-height: calc(100dvh - var(--site-header-height, 7.125rem) - 2rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
   }
 

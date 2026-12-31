@@ -1,9 +1,8 @@
 // Early theme initializer and light/dark toggle.
 //
 // Loaded synchronously in <head> only when the layout loads app scripts, so
-// the stored preference (or the OS preference) is applied before first paint.
-// Token pages deliberately load no scripts and follow the OS preference through
-// DaisyUI's prefersdark theme.
+// the stored preference (or the dark default) is applied before first paint.
+// Token pages deliberately load no scripts and stay on the dark default.
 (() => {
   "use strict"
 
@@ -87,26 +86,16 @@
     if (event.viewTransition) markNavigation()
   })
 
-  const normalizeTheme = (theme) => (theme === "dark" ? "dark" : "light")
+  const normalizeTheme = (theme) => (theme === "light" ? "light" : "dark")
 
   const storedTheme = () => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY)
       if (saved === "light" || saved === "dark") return saved
     } catch (_error) {
-      // Private modes can refuse storage; fall back to the OS preference.
+      // Private modes can refuse storage; fall back to the dark default.
     }
     return null
-  }
-
-  const osTheme = () => {
-    if (
-      window.matchMedia &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches
-    ) {
-      return "dark"
-    }
-    return "light"
   }
 
   const syncMeta = (theme) => {
@@ -144,8 +133,8 @@
     syncButtons()
   }
 
-  // Apply before the stylesheet paints. A stored choice beats the OS default.
-  applyTheme(storedTheme() || osTheme(), false)
+  // Apply before the stylesheet paints. A stored choice beats the dark default.
+  applyTheme(storedTheme() || "dark", false)
 
   let lastPointer = null
   let activeTransition = null
@@ -266,15 +255,6 @@
     if (event.newValue !== "light" && event.newValue !== "dark") return
     applyTheme(event.newValue, false)
   })
-
-  if (window.matchMedia) {
-    const media = window.matchMedia("(prefers-color-scheme: dark)")
-    if (media.addEventListener) {
-      media.addEventListener("change", () => {
-        if (!storedTheme()) applyTheme(osTheme(), false)
-      })
-    }
-  }
 
   const syncButtonsOnReady = () => syncButtons()
   document.addEventListener("DOMContentLoaded", syncButtonsOnReady)

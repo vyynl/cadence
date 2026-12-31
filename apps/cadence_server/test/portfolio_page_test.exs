@@ -74,7 +74,8 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
     assert html =~ "Powered by Cadence"
     assert html =~ ~s(<h1 class="display-xl">Selected work</h1>)
     assert html =~ "Selected experiments."
-    assert html =~ ":root,[data-theme=light]{--color-primary:#336699"
+    assert html =~ ":root,[data-theme=dark]{--color-primary:#89a6c4"
+    assert html =~ "[data-theme=light]{--color-primary:#336699"
     refute html =~ "{@preview_css}"
     assert html =~ ~s(href="/favicon.svg")
     assert html =~ ~s(data-block-count="2")

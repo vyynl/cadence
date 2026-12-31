@@ -417,8 +417,7 @@ defmodule Cadence.Server.PortfolioSettings do
     light = vars(c.light, c.light_content)
     dark = vars(c.dark, c.dark_content)
 
-    ":root,[data-theme=light]{#{light}}[data-theme=dark]{#{dark}}" <>
-      "@media (prefers-color-scheme:dark){:root:not([data-theme]){#{dark}}}"
+    ":root,[data-theme=dark]{#{dark}}[data-theme=light]{#{light}}"
   end
 
   @doc "Scoped preview CSS for the Studio live preview, using the draft config."
@@ -428,9 +427,9 @@ defmodule Cadence.Server.PortfolioSettings do
     light = vars(c.light, c.light_content)
     dark = vars(c.dark, c.dark_content)
 
-    "[data-studio-preview]{#{light}}" <>
-      "html[data-theme=dark] [data-studio-preview]{#{dark}}" <>
-      "@media (prefers-color-scheme:dark){html:not([data-theme]) [data-studio-preview]{#{dark}}}"
+    "[data-studio-preview]{#{dark}}" <>
+      "html[data-theme=light] [data-studio-preview]{#{light}}" <>
+      "html[data-theme=dark] [data-studio-preview]{#{dark}}"
   end
 
   @doc "Validate a hex color and return it normalized lowercase."

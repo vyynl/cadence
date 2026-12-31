@@ -314,6 +314,29 @@ const watchDialog = (dialog) => {
   })
 }
 
+const measureSiteHeader = () => {
+  const header = document.querySelector(".site-header")
+  if (!header) return
+
+  const apply = () => {
+    const height = Math.ceil(header.getBoundingClientRect().height)
+    if (height > 0) {
+      document.documentElement.style.setProperty(
+        "--site-header-height",
+        `${height}px`
+      )
+    }
+  }
+
+  apply()
+
+  if (typeof ResizeObserver !== "undefined" && !header._cadenceHeaderObserver) {
+    const observer = new ResizeObserver(apply)
+    observer.observe(header)
+    header._cadenceHeaderObserver = observer
+  }
+}
+
 export function installUiPolish() {
   let hoverTarget = null
   let lastPointer = null
@@ -468,13 +491,17 @@ export function installUiPolish() {
 
   // Flash auto-dismiss and drawer/dialog/menu controls.
   document.addEventListener("DOMContentLoaded", () => {
+    measureSiteHeader()
     scanFlashes()
     syncMoreDrawer()
   })
   window.addEventListener("phx:page-loading-stop", () => {
+    measureSiteHeader()
     scanFlashes()
     syncMoreDrawer()
   })
+  window.addEventListener("resize", measureSiteHeader)
+  measureSiteHeader()
 
   new MutationObserver((mutations) => {
     const changed = new Set()
