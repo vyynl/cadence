@@ -1924,6 +1924,28 @@
     align-items: stretch;
   }
 
+  /* Members and the session strip share one compact row on wide screens. */
+  .project-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+
+  .project-overview-solo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @media (min-width: 900px) {
+    .project-overview {
+      grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+    }
+  }
+
+  .dag-rail .callout {
+    margin: 0;
+  }
+
   .dag-rail {
     min-width: 0;
     display: flex;
@@ -1963,12 +1985,6 @@
   .dag-scroll {
     overflow: auto;
     padding: 1rem 0.75rem;
-  }
-
-  .dag-panel-horizontal {
-    width: fit-content;
-    max-width: 100%;
-    align-self: center;
   }
 
   .dag-panel-horizontal .dag-scroll {

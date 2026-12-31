@@ -108,33 +108,35 @@ defmodule Cadence.ServerWeb.ProjectLive do
           </:meta>
         </Core.page_header>
 
-        <details :if={@members} class="members-panel section-card">
-          <summary>Members ({length(@members)})</summary>
-          <ul>
-            <li :for={%{membership: membership, user: user} <- @members}>
-              <span>{member_name(user, membership.user_id)}</span>
-              <span class="role-badge">{membership.role}</span>
-              <span :if={membership.approver} class="muted text-xs">approver</span>
-            </li>
-          </ul>
-        </details>
-
         <div class="project-home">
-          <div class="dag-rail" data-project-graph>
-            <Core.callout :if={@node_total > @dag_layout.count} kind={:note}>
-              <p>
-                Showing the newest {@dag_layout.count} of {@node_total} commits.
-                <.link class="link text-primary font-medium" navigate={~p"/p/#{@project.slug}/history"}>
-                  Browse the full history
-                </.link>
-              </p>
-            </Core.callout>
+          <div class={["project-overview", if(!@members, do: "project-overview-solo")]}>
+            <details :if={@members} class="members-panel section-card">
+              <summary>Members ({length(@members)})</summary>
+              <ul>
+                <li :for={%{membership: membership, user: user} <- @members}>
+                  <span>{member_name(user, membership.user_id)}</span>
+                  <span class="role-badge">{membership.role}</span>
+                  <span :if={membership.approver} class="muted text-xs">approver</span>
+                </li>
+              </ul>
+            </details>
 
-            <DAG.dag
-              layout={@dag_layout}
-              selected_id={@selected_node && @selected_node.id}
-              project_slug={@project.slug}
-            />
+            <div class="dag-rail" data-project-graph>
+              <Core.callout :if={@node_total > @dag_layout.count} kind={:note}>
+                <p>
+                  Showing the newest {@dag_layout.count} of {@node_total} commits.
+                  <.link class="link text-primary font-medium" navigate={~p"/p/#{@project.slug}/history"}>
+                    Browse the full history
+                  </.link>
+                </p>
+              </Core.callout>
+
+              <DAG.dag
+                layout={@dag_layout}
+                selected_id={@selected_node && @selected_node.id}
+                project_slug={@project.slug}
+              />
+            </div>
           </div>
 
           <NodePane.pane
