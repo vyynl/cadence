@@ -30,10 +30,11 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
     },
     spotlight: %{
       width: 640,
-      height: 136,
+      height: 224,
       padding: 28,
-      center_y: 106,
-      max_wave: 22,
+      center_y: 146,
+      max_wave: 62,
+      lane_step_cap: 62.0,
       hit_radius: 16,
       dot_radius: 5.5,
       pin_radius: 9,
@@ -146,7 +147,12 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
     max_lane = Enum.max(lane_values, fn -> 0 end)
     center_lane = (min_lane + max_lane) / 2
     span = max_lane - min_lane
-    lane_step = if span > 0, do: min(18.0, dims.max_wave * 2 / span), else: 0.0
+    lane_step_cap = Map.get(dims, :lane_step_cap, 18.0)
+
+    lane_step =
+      if span > 0,
+        do: min(lane_step_cap, dims.max_wave * 2 / span),
+        else: 0.0
 
     positioned =
       nodes
