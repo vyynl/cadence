@@ -236,6 +236,44 @@ export function installStudioBlocks(root, pushEvent) {
 
   let dragged = null
   let moved = false
+  let pointerY = null
+  let scrollFrame = null
+
+  // Auto-scroll the page while a block is dragged near the viewport edges so
+  // long studio layouts stay reachable without dropping the block first.
+  const AUTO_SCROLL_EDGE = 110
+  const AUTO_SCROLL_MAX_SPEED = 18
+
+  const autoScrollStep = () => {
+    if (!dragged || pointerY === null) {
+      scrollFrame = null
+      return
+    }
+
+    const viewport = window.innerHeight || document.documentElement.clientHeight
+    let delta = 0
+
+    if (pointerY < AUTO_SCROLL_EDGE) {
+      const ratio = (AUTO_SCROLL_EDGE - pointerY) / AUTO_SCROLL_EDGE
+      delta = -Math.max(1, Math.ceil(Math.pow(Math.min(ratio, 1), 1.6) * AUTO_SCROLL_MAX_SPEED))
+    } else if (pointerY > viewport - AUTO_SCROLL_EDGE) {
+      const ratio = (pointerY - (viewport - AUTO_SCROLL_EDGE)) / AUTO_SCROLL_EDGE
+      delta = Math.max(1, Math.ceil(Math.pow(Math.min(ratio, 1), 1.6) * AUTO_SCROLL_MAX_SPEED))
+    }
+
+    if (delta !== 0) window.scrollBy(0, delta)
+    scrollFrame = window.requestAnimationFrame(autoScrollStep)
+  }
+
+  const startAutoScroll = () => {
+    if (scrollFrame === null) scrollFrame = window.requestAnimationFrame(autoScrollStep)
+  }
+
+  const stopAutoScroll = () => {
+    if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame)
+    scrollFrame = null
+    pointerY = null
+  }
 
   const rowsFromDom = () =>
     [...root.querySelectorAll("[data-studio-row]")]
@@ -338,8 +376,10 @@ export function installStudioBlocks(root, pushEvent) {
     }
     dragged = block
     moved = false
+    pointerY = typeof event.clientY === "number" ? event.clientY : null
     root.classList.add("is-dragging")
     block.classList.add("is-dragging")
+    startAutoScroll()
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move"
       try {
@@ -353,6 +393,7 @@ export function installStudioBlocks(root, pushEvent) {
 
   const onDragOver = (event) => {
     if (!dragged || !(event.target instanceof Element)) return
+    if (typeof event.clientY === "number") pointerY = event.clientY
     const dropZone = event.target.closest("[data-studio-row-drop]")
     if (dropZone && root.contains(dropZone)) {
       event.preventDefault()
@@ -433,8 +474,16 @@ export function installStudioBlocks(root, pushEvent) {
     finishDrag()
   }
 
-  const onDragEnd = () => {
+  const onDrag = (event) => {
     if (!dragged) return
+    if (typeof event.clientY === "number" && event.clientY > 0) pointerY = event.clientY
+  }
+
+  const onDragEnd = () => {
+    if (!dragged) {
+      stopAutoScroll()
+      return
+    }
     finishDrag()
   }
 
@@ -444,6 +493,7 @@ export function installStudioBlocks(root, pushEvent) {
     finishing = true
     const block = dragged
     dragged = null
+    stopAutoScroll()
     block.classList.remove("is-dragging")
     clearDragClasses()
     removeEmptyRows()
@@ -461,12 +511,15 @@ export function installStudioBlocks(root, pushEvent) {
 
   root.addEventListener("dragstart", onDragStart)
   root.addEventListener("dragover", onDragOver)
+  root.addEventListener("drag", onDrag)
   root.addEventListener("drop", onDrop)
   root.addEventListener("dragend", onDragEnd)
 
   return () => {
+    stopAutoScroll()
     root.removeEventListener("dragstart", onDragStart)
     root.removeEventListener("dragover", onDragOver)
+    root.removeEventListener("drag", onDrag)
     root.removeEventListener("drop", onDrop)
     root.removeEventListener("dragend", onDragEnd)
   }

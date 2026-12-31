@@ -75,9 +75,10 @@ Notable changes to Cadence. The format follows
 
 - Portfolio Studio layout editing uses natural whole-box drag and drop:
   dropping onto a block links/reorders it in that row, and dropping into the
-  gap drop zones gives it its own row. The drag-handle icon, Up/Down buttons,
-  and Link/Unlink buttons were removed; block rows support equal-width linked
-  columns beyond two blocks.
+  gap drop zones gives it its own row. Dragging near the top or bottom viewport
+  edge smoothly auto-scrolls the page so long layouts stay reachable. The
+  drag-handle icon, Up/Down buttons, and Link/Unlink buttons were removed;
+  block rows support equal-width linked columns beyond two blocks.
 - Portfolio Studio shows **Save changes** at both the top and bottom of the
   editor and clarifies that **Site title** controls the public browser-tab
   title while **Banner title** controls the large page heading.
