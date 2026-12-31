@@ -16,6 +16,10 @@ defmodule Cadence.ServerWeb.DAGLayout do
   @margin_x 24
   @margin_y 24
   @default_max_columns 10
+  @horizontal_layer_spacing 82
+  @horizontal_min_width 1200
+  @horizontal_min_height 172
+  @horizontal_lane_spacing 42
   @flag_priority [:broken, :"in-progress", :sandbox, :functioning, :imported]
 
   @doc """
@@ -24,11 +28,15 @@ defmodule Cadence.ServerWeb.DAGLayout do
   Options:
     * `:default_id` — node to pulse after the intro (defaults to preview node)
     * `:intro_ms` — intro duration; 0 disables timing
-    * `:max_columns` — nodes per band before wrapping (default 10)
+    * `:max_columns` — vertical layout nodes per band before wrapping (default 10)
+    * `:orientation` — `:vertical` (default, depth top-to-bottom) or `:horizontal`
+      (depth left-to-right, horizontal strip in the project home)
+    * `:min_width` — minimum horizontal canvas width (default 1200)
   """
   @spec layout([map() | struct()], keyword()) :: map()
   def layout(nodes, opts \\ []) do
     nodes = Enum.map(nodes, &normalize/1)
+    orientation = if opts[:orientation] == :horizontal, do: :horizontal, else: :vertical
 
     if nodes == [] do
       %{
@@ -37,6 +45,7 @@ defmodule Cadence.ServerWeb.DAGLayout do
         break_lines: [],
         width: @margin_x * 2,
         height: @margin_y * 2,
+        orientation: orientation,
         default_id: nil,
         intro_ms: 0,
         pulse_delay: 0,
@@ -45,27 +54,35 @@ defmodule Cadence.ServerWeb.DAGLayout do
         count: 0
       }
     else
-      build(nodes, opts)
+      build(nodes, opts, orientation)
     end
   end
 
-  defp build(nodes, opts) do
+  defp build(nodes, opts, orientation) do
     depths = DAG.depths(nodes)
     grouped = Enum.group_by(nodes, &Map.get(depths, &1.id, 0))
     max_depth = grouped |> Map.keys() |> Enum.max()
     max_columns = max(opts[:max_columns] || @default_max_columns, 1)
     intro_ms = max(opts[:intro_ms] || 0, 0)
 
-    {placed, break_lines, height} = place_layers(grouped, max_depth, max_columns)
+    {placed, break_lines, width, height} =
+      case orientation do
+        :horizontal ->
+          place_horizontal_layers(grouped, max_depth, opts)
 
-    # The rail is left-aligned (§7.3): the SVG is only as wide as the columns
-    # actually occupied, capped by max_columns. Using max_columns here would
-    # reserve 10 columns (444px) for every graph and overflow a narrow rail.
-    used_columns =
-      grouped
-      |> Map.values()
-      |> Enum.map(&min(length(&1), max_columns))
-      |> Enum.max(fn -> 1 end)
+        :vertical ->
+          {placed, break_lines, height} = place_layers(grouped, max_depth, max_columns)
+
+          # The rail is left-aligned (§7.3): the SVG is only as wide as the
+          # columns actually occupied, capped by max_columns.
+          used_columns =
+            grouped
+            |> Map.values()
+            |> Enum.map(&min(length(&1), max_columns))
+            |> Enum.max(fn -> 1 end)
+
+          {placed, break_lines, @margin_x * 2 + (used_columns - 1) * @x_spacing, height}
+      end
 
     by_id = Map.new(nodes, &{&1.id, &1})
     default_id = resolve_default(opts[:default_id], nodes, placed)
@@ -94,7 +111,11 @@ defmodule Cadence.ServerWeb.DAGLayout do
           delay: delay
         })
       end)
-      |> Enum.sort_by(&{&1.y, &1.x, &1.id})
+      |> Enum.sort_by(fn node ->
+        if orientation == :horizontal,
+          do: {node.x, node.y, node.id},
+          else: {node.y, node.x, node.id}
+      end)
 
     edges =
       DAG.edges(nodes)
@@ -113,7 +134,7 @@ defmodule Cadence.ServerWeb.DAGLayout do
         %{
           from: edge.from,
           to: edge.to,
-          path: edge_path(from, to),
+          path: edge_path(from, to, orientation),
           flag: child.flag,
           intro?: intro?,
           delay: delay,
@@ -126,8 +147,9 @@ defmodule Cadence.ServerWeb.DAGLayout do
       nodes: placed_nodes,
       edges: edges,
       break_lines: break_lines,
-      width: @margin_x * 2 + (used_columns - 1) * @x_spacing,
+      width: width,
       height: height,
+      orientation: orientation,
       default_id: default_id,
       intro_ms: effective_intro_ms,
       pulse_delay: pulse_delay,
@@ -286,7 +308,89 @@ defmodule Cadence.ServerWeb.DAGLayout do
 
   defp created_key(_node), do: 0
 
-  defp edge_path(%{x: px, y: py}, %{x: cx, y: cy}) do
+  defp place_horizontal_layers(grouped, max_depth, opts) do
+    min_width = max(opts[:min_width] || @horizontal_min_width, @margin_x * 2)
+    max_layer = grouped |> Map.values() |> Enum.map(&length/1) |> Enum.max(fn -> 1 end)
+
+    height =
+      max(
+        @horizontal_min_height,
+        @margin_y * 2 + max(max_layer - 1, 0) * @horizontal_lane_spacing
+      )
+
+    center_y = height / 2
+    width = max(min_width, @margin_x * 2 + max_depth * @horizontal_layer_spacing)
+
+    {placed, _} =
+      Enum.reduce(0..max_depth, {%{}, nil}, fn depth, {placed, _previous} ->
+        layer = Map.get(grouped, depth, [])
+        sorted = sort_horizontal_layer(layer, placed)
+        count = length(sorted)
+
+        next_placed =
+          sorted
+          |> Enum.with_index()
+          |> Enum.reduce(placed, fn {node, index}, acc ->
+            y =
+              if count == 1 do
+                Float.round(center_y, 1)
+              else
+                Float.round(center_y + (index - (count - 1) / 2) * @horizontal_lane_spacing, 1)
+              end
+
+            Map.put(acc, node.id, %{
+              x: horizontal_x(depth, max_depth, width),
+              y: y,
+              depth: depth
+            })
+          end)
+
+        {next_placed, nil}
+      end)
+
+    {placed, [], width, height}
+  end
+
+  defp sort_horizontal_layer(layer, placed) do
+    Enum.sort_by(layer, fn node ->
+      ys =
+        Enum.flat_map(node.parents, fn parent_id ->
+          case Map.get(placed, parent_id) do
+            %{y: y} -> [y]
+            _other -> []
+          end
+        end)
+
+      desired = if ys == [], do: 0.0, else: Enum.sum(ys) / length(ys)
+      {desired, created_key(node), node.id}
+    end)
+  end
+
+  defp horizontal_x(_depth, 0, width), do: Float.round(width / 2, 1)
+
+  defp horizontal_x(depth, max_depth, width) do
+    step = (width - @margin_x * 2) / max_depth
+    Float.round(@margin_x + depth * step, 1)
+  end
+
+  defp edge_path(%{x: px, y: py}, %{x: cx, y: cy}, :horizontal) do
+    start_x = px + @radius
+    end_x = cx - @radius
+
+    cond do
+      cy == py ->
+        "M #{start_x} #{py} L #{end_x} #{cy}"
+
+      end_x <= start_x ->
+        "M #{start_x} #{py} L #{end_x} #{cy}"
+
+      true ->
+        mid_x = Float.round((start_x + end_x) / 2, 1)
+        "M #{start_x} #{py} C #{mid_x} #{py}, #{mid_x} #{cy}, #{end_x} #{cy}"
+    end
+  end
+
+  defp edge_path(%{x: px, y: py}, %{x: cx, y: cy}, _orientation) do
     start_y = py + @radius
     end_y = cy - @radius
 

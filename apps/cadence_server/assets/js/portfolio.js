@@ -1,31 +1,6 @@
-// Public portfolio tools: progressive fuzzy search over the server-rendered
-// project cards. The top search and the index search stay in sync; without
+// Public portfolio tools: spotlight switching and the clickable card surface.
+// The global header search owns project/node/content lookup now; without
 // JavaScript every project remains visible in the server's activity order.
-const normalize = (value) => String(value || "").trim().toLowerCase()
-
-const fuzzyScore = (query, value) => {
-  const q = normalize(query)
-  const text = normalize(value)
-  if (q === "") return 1
-  if (text.includes(q)) return 100 - Math.min(text.indexOf(q), 50)
-
-  let qi = 0
-  let score = 0
-  let streak = 0
-  for (let i = 0; i < text.length && qi < q.length; i += 1) {
-    if (text[i] === q[qi]) {
-      score += 1 + streak
-      if (i === 0 || /[\s/_\-.]/.test(text[i - 1])) score += 2
-      streak += 1
-      qi += 1
-    } else {
-      streak = 0
-    }
-  }
-
-  return qi === q.length ? score : 0
-}
-
 const reducedMotion = () =>
   window.matchMedia &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -757,41 +732,6 @@ export function installPortfolio() {
 
   const cards = [...grid.querySelectorAll("[data-project-card]")]
   if (cards.length === 0) return
-
-  const searchInputs = [...document.querySelectorAll("[data-portfolio-search]")]
-  const empty = document.querySelector("[data-portfolio-empty]")
-  const count = document.querySelector("[data-portfolio-count]")
-
-  const filterCards = (query, source) => {
-    const q = normalize(query)
-    let visible = 0
-
-    cards.forEach((card) => {
-      const score = Math.max(
-        fuzzyScore(q, card.dataset.name),
-        fuzzyScore(q, card.dataset.slug)
-      )
-      const matches = q === "" || score > 0
-      card.hidden = !matches
-      if (matches) visible += 1
-    })
-
-    searchInputs.forEach((input) => {
-      if (input !== source && input.value !== query) input.value = query
-    })
-
-    if (empty) empty.hidden = visible !== 0
-    if (count) {
-      count.textContent =
-        q === ""
-          ? `${cards.length} ${cards.length === 1 ? "project" : "projects"} · newest activity first`
-          : `${visible} of ${cards.length} ${cards.length === 1 ? "project" : "projects"}`
-    }
-  }
-
-  searchInputs.forEach((input) => {
-    input.addEventListener("input", () => filterCards(input.value, input))
-  })
 
   // The whole card surface (the same area the highlight animation covers) is
   // clickable. Real links (title, history chart nodes, footer) keep their own

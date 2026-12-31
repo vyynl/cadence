@@ -172,16 +172,19 @@ for compose/release installs, the project hub, and manual registration.
 ## What’s in the box
 
 - **Portfolio dashboard** — project spotlight with real recent-node charts,
-  activity-ordered cards, fuzzy search, and a dark-default persisted
-  light/dark theme.
+  activity-ordered cards, and a dark-default persisted light/dark theme.
 - **Dashboard Config** — admin-only Portfolio Studio (`/account/portfolio`):
   curated and custom RGB palettes, logo/favicon colors, site/banner branding,
   profile picture upload/link/crop, and a draggable block layout with Bio,
   automated stats/activity, Markdown Note, and project blocks, hover variation
   previews, and a live preview. Defaults preserve the original dashboard.
-- **Project workspace** — read-only DAG rail, node pane, repository browser,
-  rendered README and Markdown files (syntax-highlighted code), and paged
-  history.
+- **Global search** — header finder (`/` or ⌘K/Ctrl-K) with fuzzy autocomplete
+  across projects, session nodes, preview-snapshot file paths/contents, and
+  languages (`lang:elixir`), with keyboard navigation and redacted, quarantine-
+  safe snippets.
+- **Project workspace** — read-only horizontal session strip above a full-width
+  preview, repository browser, rendered README and Markdown files
+  (syntax-highlighted code), and paged history.
 - **Local daemon** — project hub, debounced watcher, local Git store, offline
   commits, Git history import, and a Unix-socket API.
 - **Review and automation** — meld/union proposals, optional AI commit
@@ -223,13 +226,13 @@ Seeded server at <http://localhost:4000>; credentials and tour are in
 
 ## Screenshots
 
-![Portfolio dashboard: project spotlight, recent-node chart, search, project cards, and Powered by Cadence footer](.github/assets/portfolio-ui.png)
+![Portfolio dashboard: project spotlight, recent-node chart, header finder, project cards, and Powered by Cadence footer](.github/assets/portfolio-ui.png)
 
 ![Dashboard Config: profile picture panel, branding controls, live portfolio preview, and account tabs](.github/assets/studio-ui.png)
 
 ![Dashboard Config walkthrough: crop a profile picture, switch palette, hover a block variation preview, add a Bio block, drag it to the top, save, and see it on the public portfolio](.github/assets/studio-ux.webp)
 
-![Cadence project overview: DAG rail beside a rendered repository snapshot with syntax-highlighted Markdown code](.github/assets/dag-ui.png)
+![Cadence project overview: horizontal session strip above the rendered repository snapshot and README](.github/assets/dag-ui.png)
 
 ## License
 

@@ -54,12 +54,14 @@ next request (an open notification socket re-authenticates on reconnect).
 In scope:
 
 - **Server UI and API:** public portfolio, project DAG/repository browser,
-  Markdown rendering and syntax highlighting, proposal/review/run pages,
-  authentication, sessions, personal access tokens, passkeys/WebAuthn
-  ceremonies and `passkeys.js`, Dashboard Config admin authorization, profile
-  picture upload/link/crop and `/avatars/:user_id`, `/sync/*`, rate limits and
-  body limits, meld/union pipeline, secret detection/quarantine/incidents,
-  action runs and artifact downloads, and the Docker socket-proxy boundary.
+  global header search (`/search/suggest`) content/language indexing and
+  redaction/quarantine boundaries, Markdown rendering and syntax highlighting,
+  proposal/review/run pages, authentication, sessions, personal access tokens,
+  passkeys/WebAuthn ceremonies and `passkeys.js`, Dashboard Config admin
+  authorization, profile picture upload/link/crop and `/avatars/:user_id`,
+  `/sync/*`, rate limits and body limits, meld/union pipeline, secret
+  detection/quarantine/incidents, action runs and artifact downloads, and the
+  Docker socket-proxy boundary.
 - **Daemon:** Unix-socket API, file watcher, hub discovery, commit/doc queues,
   local SQLite state, and sync client.
 - **Neovim plugin:** command handling and socket client.

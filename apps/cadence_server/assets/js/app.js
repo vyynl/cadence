@@ -6,6 +6,7 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {installUiPolish} from "./ui_polish"
 import {installPortfolio, installStudioBlocks} from "./portfolio"
+import {installSiteSearch} from "./search"
 import {createPageBloom} from "./page_bloom"
 import {createLocalRegionBloom} from "./local_region"
 
@@ -33,6 +34,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
 
 installUiPolish()
 installPortfolio()
+installSiteSearch()
 createPageBloom().install()
 createLocalRegionBloom().install()
 liveSocket.connect()

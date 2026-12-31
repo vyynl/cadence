@@ -53,6 +53,7 @@ defmodule Cadence.ServerWeb.Router do
     pipe_through(:public)
 
     get("/health", HealthController, :index)
+    get("/search/suggest", SearchController, :suggest, log: false)
     get("/favicon.ico", FaviconController, :index)
     get("/favicon.svg", FaviconController, :svg)
     get("/avatars/:user_id", AvatarController, :show)

@@ -54,21 +54,6 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
         </p>
       </header>
 
-      <div :if={@projects != []} class="portfolio-top-search">
-        <label class="sr-only" for="portfolio-top-search">Search projects</label>
-        <div class="portfolio-search-field">
-          <Core.icon name="search" class="portfolio-search-icon" />
-          <input
-            id="portfolio-top-search"
-            type="search"
-            placeholder="Search projects…"
-            autocomplete="off"
-            class="input input-bordered portfolio-top-search-input"
-            data-portfolio-search
-          />
-        </div>
-      </div>
-
       <div :if={@show_blocks?} class="portfolio-blocks" data-portfolio-blocks>
         <div
           :for={{row, row_index} <- Enum.with_index(@block_rows)}
@@ -262,20 +247,6 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
           <p class="eyebrow">Index</p>
           <h2 class="display-lg">All projects</h2>
         </div>
-        <div class="portfolio-tools">
-          <label class="sr-only" for="portfolio-search">Search projects</label>
-          <div class="portfolio-search-field">
-            <Core.icon name="search" class="portfolio-search-icon" />
-            <input
-              id="portfolio-search"
-              type="search"
-              placeholder="Search projects…"
-              autocomplete="off"
-              class="input input-bordered input-sm portfolio-search"
-              data-portfolio-search
-            />
-          </div>
-        </div>
       </header>
       <p class="portfolio-index-meta muted text-xs" data-portfolio-count>
         {length(@projects)} {if length(@projects) == 1, do: "project", else: "projects"} · newest activity first
@@ -348,10 +319,6 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
           </a>
         </article>
       </div>
-
-      <p class="portfolio-empty-filter muted text-sm" data-portfolio-empty hidden>
-        No projects match that search.
-      </p>
     </section>
     """
   end

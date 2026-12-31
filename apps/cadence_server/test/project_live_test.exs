@@ -81,6 +81,8 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
     assert html =~ "broken node"
     assert html =~ "sandbox node"
     assert html =~ "dag-node intro default selected"
+    assert html =~ "dag-panel dag-panel-horizontal"
+    assert has_element?(view, ~s([data-dag-scroll][data-dag-orientation="horizontal"]))
     assert has_element?(view, "a[href='/p/demo/n/#{functioning.id}']")
     assert has_element?(view, "div#node-pane-#{functioning.id}-node-[phx-update=replace]")
     assert has_element?(view, "section.repo-panel.reveal")

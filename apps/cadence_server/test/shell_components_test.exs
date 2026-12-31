@@ -141,6 +141,14 @@ defmodule Cadence.ServerWeb.ShellComponentsTest do
       assert html =~ ~s(src="/assets/js/app.js")
       refute html =~ ~r/<script(?![^>]*\bsrc=)[^>]*>/
 
+      assert html =~ ~s(data-site-search)
+      assert html =~ ~s(id="site-search-input")
+      assert html =~ ~s(role="combobox")
+      assert html =~ ~s(aria-label="Search Cadence")
+      refute html =~ "top-nav"
+      refute html =~ ~s(aria-label="Main")
+      refute html =~ ~s(>Portfolio</span>)
+
       assert html =~ ~s(aria-label="Primary")
       assert html =~ ~s(id="more-drawer")
       assert html =~ ~s(id="more-drawer-panel")
@@ -191,6 +199,7 @@ defmodule Cadence.ServerWeb.ShellComponentsTest do
       refute html =~ "<script"
       refute html =~ "/assets/js/theme.js"
       refute html =~ "data-theme-option"
+      refute html =~ "data-site-search"
 
       assert html =~ ~s|<meta name="theme-color" content="#151618">|
       refute html =~ ~s|media="(prefers-color-scheme:|

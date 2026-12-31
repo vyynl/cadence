@@ -17,9 +17,17 @@ defmodule Cadence.ServerWeb.Components.DAG do
   attr(:project_slug, :string, required: true)
 
   def dag(assigns) do
+    orientation = Map.get(assigns.layout, :orientation, :vertical)
+
+    assigns = assign(assigns, :orientation, orientation)
+
     ~H"""
-    <div class="dag-panel">
-      <div class="dag-scroll">
+    <div class={["dag-panel", "dag-panel-#{@orientation}"]} data-dag-panel>
+      <div
+        class="dag-scroll"
+        data-dag-scroll
+        data-dag-orientation={@orientation}
+      >
         <div class="dag-canvas" style={"width: #{@layout.width}px"}>
           <svg
             viewBox={"0 0 #{@layout.width} #{@layout.height}"}
@@ -88,8 +96,8 @@ defmodule Cadence.ServerWeb.Components.DAG do
                 <circle class="node-hit" cx={node.x} cy={node.y} r="15" />
                 <foreignObject
                   class="dag-tooltip"
-                  x={tooltip_x(node, @layout.width)}
-                  y={tooltip_y(node)}
+                  x={tooltip_x(node, @layout)}
+                  y={tooltip_y(node, @layout)}
                   width="240"
                   height="58"
                   aria-hidden="true"
@@ -140,10 +148,22 @@ defmodule Cadence.ServerWeb.Components.DAG do
     "Node: #{node.message || "(no message)"}. Status: #{Presentation.format_flags(node.flags, node.pinned)}."
   end
 
-  defp tooltip_x(node, width) do
+  defp tooltip_x(node, %{orientation: :horizontal, width: width}) do
+    node.x
+    |> Kernel.-(120)
+    |> max(2)
+    |> min(max(width - 242, 2))
+  end
+
+  defp tooltip_x(node, %{width: width}) do
     max(node.x + 12, 0) |> min(max(width - 248, 0))
   end
 
-  defp tooltip_y(node) when node.y < 70, do: node.y + 16
-  defp tooltip_y(node), do: node.y - 68
+  defp tooltip_y(node, %{orientation: :horizontal, height: height}) do
+    raw = if node.y < 70, do: node.y + 16, else: node.y - 68
+    raw |> max(2) |> min(max(height - 60, 2))
+  end
+
+  defp tooltip_y(node, _layout) when node.y < 70, do: node.y + 16
+  defp tooltip_y(node, _layout), do: node.y - 68
 end

@@ -29,9 +29,11 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
     assert html =~ "project-card-latest"
     assert html =~ "node-chart-node"
     assert html =~ "data-portfolio-grid"
-    assert html =~ "data-portfolio-search"
-    assert html =~ ~s(id="portfolio-top-search")
-    assert html =~ ~s(id="portfolio-search")
+    assert html =~ "data-site-search"
+    assert html =~ ~s(id="site-search-input")
+    refute html =~ "data-portfolio-search"
+    refute html =~ ~s(id="portfolio-top-search")
+    refute html =~ ~s(id="portfolio-search")
     refute html =~ "data-portfolio-sort"
     assert html =~ ~s(href="/?project=newer")
     assert html =~ ~s(href="/?project=older")
@@ -69,7 +71,7 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
     html = conn |> get("/") |> html_response(200)
 
     assert html =~ "<title>Ada Lovelace</title>"
-    assert html =~ "<span>Ada Lovelace</span>"
+    assert html =~ ~s(<span class="brand-wordmark">Ada Lovelace</span>)
     assert html =~ "Ada Lovelace · local-first project history"
     assert html =~ "Powered by Cadence"
     assert html =~ ~s(<h1 class="display-xl">Selected work</h1>)

@@ -31,8 +31,10 @@ docker compose -f docker-compose.demo.yml down -v
 
 ## What to try
 
-- **Portfolio** (`/`) — switch spotlight tabs, filter projects with the top or
-  index search, hover recent-node charts, and toggle the dark-default theme.
+- **Portfolio** (`/`) — switch spotlight tabs, hover recent-node charts, and
+  toggle the dark-default theme. Press `/` or ⌘K/Ctrl-K anywhere to open the
+  global finder; search projects, sessions, file paths/contents, or
+  `lang:elixir` and use the arrow keys plus Enter to jump.
 - **Dashboard Config** (`/account/portfolio`, signed in as the demo owner) —
   change the palette/branding, upload or link and crop a profile picture, add
   Bio, Stats, Recent activity, or Markdown Note blocks from the block library
@@ -41,8 +43,9 @@ docker compose -f docker-compose.demo.yml down -v
   changes**; **Reset to defaults** restores the original dashboard.
 - **Account profile** (`/account`) — manage the profile picture used by Bio
   blocks, including upload/link, click-to-crop/zoom, and removal.
-- **Project overview** (`/p/cadence-demo`) — select nodes in the DAG, browse
-  directories and files, and open any `.md` file to see rendered Markdown with
+- **Project overview** (`/p/cadence-demo`) — pan/scroll the horizontal session
+  strip above the preview, select nodes, browse directories and files, and open
+  any `.md` file to see rendered Markdown with
   syntax-highlighted fenced code.
 - **History and review** — browse paged history, open the meld proposal, and
   inspect a run from the Runs tab.

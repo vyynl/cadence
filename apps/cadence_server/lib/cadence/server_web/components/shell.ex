@@ -18,7 +18,7 @@ defmodule Cadence.ServerWeb.Components.Shell do
   alias Cadence.ServerWeb.Components.Brand
   alias Cadence.ServerWeb.Components.Core
 
-  @doc "Primary header with brand, desktop nav, theme toggle, and user menu."
+  @doc "Primary header with brand, global search, theme toggle, and user menu."
   attr :current_user, :any, default: nil
   attr :app_scripts, :boolean, default: true
   attr :site_title, :string, default: "Cadence"
@@ -45,19 +45,50 @@ defmodule Cadence.ServerWeb.Components.Shell do
           class="flex min-h-11 items-center gap-2 rounded-field px-1 text-lg font-semibold"
         >
           <Brand.logo size={26} class="brand-logo -translate-y-0.5 text-primary" />
-          <span>{@site_title}</span>
+          <span class="brand-wordmark">{@site_title}</span>
         </a>
 
-        <nav class="top-nav ml-auto hidden items-center gap-0.5 lg:flex" aria-label="Main">
-          <Core.nav_link
-            path="/"
-            label="Portfolio"
-            icon="home"
-            active={@active_nav == :portfolio && is_nil(@project_tabs) && is_nil(@account_tabs)}
-          />
-        </nav>
+        <div :if={@app_scripts} class="site-search" data-site-search>
+          <form
+            class="site-search-form"
+            action="/"
+            method="get"
+            role="search"
+            data-site-search-form
+          >
+            <label class="sr-only" for="site-search-input">
+              Search projects, sessions, files, and languages
+            </label>
+            <Core.icon name="search" class="site-search-icon" />
+            <input
+              id="site-search-input"
+              class="site-search-input"
+              type="search"
+              name="q"
+              placeholder="Search projects, sessions, files…"
+              autocomplete="off"
+              spellcheck="false"
+              role="combobox"
+              aria-expanded="false"
+              aria-controls="site-search-results"
+              aria-autocomplete="list"
+              aria-label="Search Cadence"
+              data-site-search-input
+            />
+            <kbd class="site-search-kbd" aria-hidden="true">/</kbd>
+          </form>
+          <div
+            id="site-search-results"
+            class="site-search-panel"
+            role="listbox"
+            aria-label="Search results"
+            data-site-search-panel
+            hidden
+          >
+          </div>
+        </div>
 
-        <div class="ml-auto flex items-center gap-1.5 lg:ml-2">
+        <div class={["flex items-center gap-1.5", if(!@app_scripts, do: "ml-auto")]}>
           <div :if={@app_scripts} class="hidden lg:block">
             <.theme_toggle />
           </div>
@@ -229,7 +260,6 @@ defmodule Cadence.ServerWeb.Components.Shell do
 
       <nav class="mt-4 space-y-1" aria-label="Account">
         <p class="eyebrow px-3 pb-1">Cadence</p>
-        <Core.nav_link path="/" label="Portfolio" icon="home" active={@active_nav == :portfolio} class="w-full" />
         <Core.nav_link
           :if={@current_user}
           path="/account"
@@ -530,7 +560,7 @@ defmodule Cadence.ServerWeb.Components.Shell do
       end
 
     portfolio = %{
-      label: "Portfolio",
+      label: "Home",
       path: "/",
       icon: "home",
       active: active_nav == :portfolio and project_links == []

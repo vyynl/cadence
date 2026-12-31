@@ -177,6 +177,77 @@ defmodule Cadence.ServerWeb.DAGLayoutTest do
     end
   end
 
+  describe "horizontal layout" do
+    test "lays out a chain left to right in a wide strip" do
+      nodes = [
+        node("a", [], created_at: @t0),
+        node("b", ["a"], created_at: @t0),
+        node("c", ["b"], created_at: @t0)
+      ]
+
+      layout =
+        DAGLayout.layout(nodes,
+          default_id: "c",
+          intro_ms: 0,
+          orientation: :horizontal,
+          min_width: 400
+        )
+
+      assert layout.orientation == :horizontal
+      assert layout.width >= 400
+      assert layout.height >= 172
+      assert layout.break_lines == []
+
+      [a, b, c] = layout.nodes
+      assert a.x < b.x and b.x < c.x
+      assert a.y == b.y and b.y == c.y
+      assert Enum.map(layout.edges, &{&1.from, &1.to}) == [{"a", "b"}, {"b", "c"}]
+      assert Enum.all?(layout.edges, &(&1.path =~ ~r/^M /))
+    end
+
+    test "splits sibling branches into vertical lanes and centers a meld" do
+      nodes = [
+        node("root", [], created_at: @t0),
+        node("left", ["root"], created_at: DateTime.add(@t0, 1, :second)),
+        node("right", ["root"], created_at: DateTime.add(@t0, 2, :second)),
+        node("meld", ["left", "right"], created_at: DateTime.add(@t0, 3, :second))
+      ]
+
+      layout =
+        DAGLayout.layout(nodes, intro_ms: 0, orientation: :horizontal, min_width: 400)
+
+      left = Enum.find(layout.nodes, &(&1.id == "left"))
+      right = Enum.find(layout.nodes, &(&1.id == "right"))
+      meld = Enum.find(layout.nodes, &(&1.id == "meld"))
+      root = Enum.find(layout.nodes, &(&1.id == "root"))
+
+      assert left.x == right.x
+      assert left.y < right.y
+      assert root.x < left.x
+      assert meld.x > left.x
+      assert length(layout.edges) == 4
+    end
+
+    test "expands the canvas width for deep histories" do
+      nodes =
+        for i <- 1..20,
+            do:
+              node(
+                "n#{String.pad_leading("#{i}", 2, "0")}",
+                ["n#{String.pad_leading("#{i - 1}", 2, "0")}"],
+                created_at: @t0
+              )
+
+      nodes = List.update_at(nodes, 0, fn n -> %{n | parents: []} end)
+
+      layout = DAGLayout.layout(nodes, intro_ms: 0, orientation: :horizontal)
+
+      assert layout.orientation == :horizontal
+      assert layout.width > 960
+      assert Enum.all?(layout.nodes, &is_float(&1.x))
+    end
+  end
+
   defp node(id, parents, opts) do
     %{
       id: id,

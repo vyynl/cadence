@@ -79,6 +79,35 @@ defmodule Cadence.ServerWeb.Components.DAGTest do
     assert html =~ ~s(class="node-hit")
   end
 
+  test "vertical and horizontal layouts carry their orientation in the panel markup" do
+    nodes = [
+      %{id: "root", parents: [], flags: [], pinned: false, message: "root", created_at: @t0}
+    ]
+
+    vertical = DAGLayout.layout(nodes, intro_ms: 0)
+    horizontal = DAGLayout.layout(nodes, intro_ms: 0, orientation: :horizontal)
+
+    vertical_html =
+      render_component(&DAG.dag/1, %{
+        layout: vertical,
+        selected_id: "root",
+        project_slug: "demo"
+      })
+
+    horizontal_html =
+      render_component(&DAG.dag/1, %{
+        layout: horizontal,
+        selected_id: "root",
+        project_slug: "demo"
+      })
+
+    assert vertical_html =~ ~s(class="dag-panel dag-panel-vertical")
+    assert vertical_html =~ ~s(data-dag-orientation="vertical")
+    assert horizontal_html =~ ~s(class="dag-panel dag-panel-horizontal")
+    assert horizontal_html =~ ~s(data-dag-orientation="horizontal")
+    assert horizontal_html =~ ~s(data-dag-scroll)
+  end
+
   test "the canvas width matches the columns actually used" do
     nodes = [
       %{id: "root", parents: [], flags: [], pinned: false, message: "root", created_at: @t0},

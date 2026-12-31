@@ -67,8 +67,8 @@ review/run/account pages. The server renders snapshots read-only from its Git
 store and never trusts raw user HTML.
 
 - **Portfolio** — project spotlight with real recent-node charts, activity
-  ordering, fuzzy search, dark-default persisted light/dark theme, and View
-  Transition navigation.
+  ordering, dark-default persisted light/dark theme, and View Transition
+  navigation.
 - **Dashboard Config (Portfolio Studio)** — admin-only `/account/portfolio`
   (site-admin flag on `users`) backed by singleton JSONB `portfolio_settings`:
   curated/custom palette, dynamic logo and favicon, branding copy, profile
@@ -76,17 +76,26 @@ store and never trusts raw user HTML.
   activity, Markdown Note variants), and whole-box drag/link rows with live
   preview. Defaults preserve the existing dashboard; public content stays
   read-only.
-- **Project workspace** — read-only DAG rail, selected-node pane, repository
-  tree/file view, rendered READMEs and Markdown files, and paged history.
+- **Global search** — header finder (`GET /search/suggest`, `/` or ⌘K) grouping
+  fuzzy-ranked projects, redacted session nodes, preview-snapshot paths and
+  contents, and language filters (`lang:<slug>`). Content hits come from the
+  preview snapshot only after the full quarantine scan; sensitive paths and
+  binaries are skipped and snippets use redacted text, with an in-process
+  snapshot-index cache.
+- **Project workspace** — full-width horizontal read-only session strip
+  (depth left-to-right, siblings in lanes) above a full-width preview pane,
+  repository tree/file view, rendered READMEs and Markdown files, and paged
+  history.
 - **Markdown** — sanitized `MDEx` rendering with raw HTML disabled; clicked
   Markdown files, READMEs, and portfolio Note blocks use the same pipeline.
   Fenced code blocks are syntax-highlighted server-side with MDEx’s Lumis
   engine using light/dark `light-dark()` styles.
 - **Motion and shell** — shared Phoenix components, Tailwind/DaisyUI design
   system, dark-default theme with an accessible persisted light/dark toggle,
-  responsive mobile tabs/drawer, and pointer-origin page/local-region blooms
-  honoring `prefers-reduced-motion`. Token pages are script-free and stay on
-  the dark default; CSP keeps `script-src 'self'`.
+  single global header search (no one-item Portfolio desktop nav; brand links
+  home), responsive mobile tabs/drawer, and pointer-origin page/local-region
+  blooms honoring `prefers-reduced-motion`. Token pages are script-free and
+  stay on the dark default; CSP keeps `script-src 'self'`.
 - **Review and runs** — project tabs gate Reviews and Runs by membership and
   configuration; proposals expose diffs and approval actions; runs stream
   status and artifacts through the action runner.

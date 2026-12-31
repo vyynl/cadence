@@ -37,24 +37,24 @@ Notable changes to Cadence. The format follows
   portfolio node excerpts stay redacted, CSP remains `script-src 'self'`,
   token pages stay script-free, and no external assets or env vars were added.
 - Complete web UI overhaul: Tailwind CSS 4 + DaisyUI 5 design system, esbuild
-  bundles via hex tasks (no Node/npm), responsive shell with desktop nav/user
-  menu, project/account tabs, mobile bottom tabs and More drawer, persisted
-  light/dark theme with View Transition wave, shared toasts/cards/skeletons/
-  pagers, and restyled portfolio, history, project DAG/repository, review, run,
-  auth, account, token (script-free), and error pages. Motion honors
-  `prefers-reduced-motion`.
+  bundles via hex tasks (no Node/npm), responsive shell with global header
+  search/user menu, project/account tabs, mobile bottom tabs and More drawer,
+  persisted light/dark theme with View Transition wave, shared
+  toasts/cards/skeletons/pagers, and restyled portfolio, history, project
+  DAG/repository, review, run, auth, account, token (script-free), and error
+  pages. Motion honors `prefers-reduced-motion`.
 - Project-focused portfolio: spotlight switcher with real recent-node charts
   (neutral theme-aware curves, branch lanes, tooltips, connected-edge hover,
-  direct node links), activity-ordered cards with whole-card targets, and a
-  centered fuzzy search synced with the index search.
-- Project workspace: curved DAG rail with drafting-grid panel and neutral
-  edges, node/file/breadcrumb patches accelerated to local region blooms with
-  smooth height/scroll easing (including async History/run pagination), and
-  immediate pane swaps. Clicked Markdown files render through the same
-  sanitized MDEx pipeline as READMEs; fenced code blocks are highlighted
-  server-side by MDEx’s Lumis engine with light/dark themes (`lumis_wasm_*`
-  parsers: common bundle plus Lua and Mermaid). Script-free token pages and CSP
-  (`script-src 'self'`) are preserved.
+  direct node links), activity-ordered cards with whole-card targets, and the
+  header finder for fuzzy project/session/content/language lookup.
+- Project workspace: full-width horizontal side-scrolling session strip above
+  the preview with neutral edges, node/file/breadcrumb patches accelerated to
+  local region blooms with smooth height/scroll easing (including async
+  History/run pagination), and immediate pane swaps. Clicked Markdown files
+  render through the same sanitized MDEx pipeline as READMEs; fenced code
+  blocks are highlighted server-side by MDEx’s Lumis engine with light/dark
+  themes (`lumis_wasm_*` parsers: common bundle plus Lua and Mermaid).
+  Script-free token pages and CSP (`script-src 'self'`) are preserved.
 - Browser asset commands: `mix assets.setup`, `mix assets.build`, and
   `mix assets.deploy`; generated CSS/JS under `priv/static/{css,js}/` are
   git-ignored and built by CI, Docker images, and the documented gate.
@@ -75,6 +75,15 @@ Notable changes to Cadence. The format follows
 
 ### Changed
 
+- Web UX pivot: the one-item desktop **Portfolio** nav was removed (the brand
+  logo is the home link; the mobile bottom bar keeps a Home tab), and a global
+  header search combobox now ranks projects, redacted session nodes, preview-
+  snapshot file paths/contents, and languages via `/search/suggest` with
+  `/` and ⌘K/Ctrl-K shortcuts, keyboard navigation, and redacted/quarantine-safe
+  snippets. The project home now puts a full-width horizontal, side-scrolling
+  session strip above a full-width preview pane (depth left-to-right, siblings
+  in lanes, selected node centered, vertical wheel mapped to horizontal scroll)
+  instead of the 25/75 left rail, matching the dashboard node charts.
 - The web UI defaults to dark mode, including script-free token pages; an
   explicit light or dark choice still persists in local storage. README
   screenshots were refreshed in dark mode, and the Portfolio Studio walkthrough

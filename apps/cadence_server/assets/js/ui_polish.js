@@ -314,6 +314,23 @@ const watchDialog = (dialog) => {
   })
 }
 
+const centerSelectedDagNode = () => {
+  const scroll = document.querySelector(
+    '[data-dag-scroll][data-dag-orientation="horizontal"]'
+  )
+  if (!scroll) return
+
+  const selected = scroll.querySelector('.dag-node-hit[aria-current="true"]')
+  if (!selected) return
+
+  const nodeRect = selected.getBoundingClientRect()
+  const scrollRect = scroll.getBoundingClientRect()
+  const delta =
+    nodeRect.left + nodeRect.width / 2 - (scrollRect.left + scrollRect.width / 2)
+
+  if (Math.abs(delta) > 8) scroll.scrollLeft += delta
+}
+
 const measureSiteHeader = () => {
   const header = document.querySelector(".site-header")
   if (!header) return
@@ -492,16 +509,39 @@ export function installUiPolish() {
   // Flash auto-dismiss and drawer/dialog/menu controls.
   document.addEventListener("DOMContentLoaded", () => {
     measureSiteHeader()
+    centerSelectedDagNode()
     scanFlashes()
     syncMoreDrawer()
   })
   window.addEventListener("phx:page-loading-stop", () => {
     measureSiteHeader()
+    centerSelectedDagNode()
     scanFlashes()
     syncMoreDrawer()
   })
   window.addEventListener("resize", measureSiteHeader)
   measureSiteHeader()
+  centerSelectedDagNode()
+
+  document.addEventListener(
+    "wheel",
+    (event) => {
+      if (event.defaultPrevented || event.ctrlKey) return
+      const scroll =
+        event.target instanceof Element
+          ? event.target.closest(
+              '[data-dag-scroll][data-dag-orientation="horizontal"]'
+            )
+          : null
+      if (!scroll || scroll.scrollWidth <= scroll.clientWidth) return
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+
+      const before = scroll.scrollLeft
+      scroll.scrollLeft += event.deltaY
+      if (scroll.scrollLeft !== before) event.preventDefault()
+    },
+    {passive: false}
+  )
 
   new MutationObserver((mutations) => {
     const changed = new Set()

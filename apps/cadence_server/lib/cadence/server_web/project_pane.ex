@@ -352,7 +352,8 @@ defmodule Cadence.ServerWeb.ProjectPane do
       dag_layout =
         DAGLayout.layout(nodes,
           default_id: preview && preview.id,
-          intro_ms: intro_ms(node_total)
+          intro_ms: intro_ms(node_total),
+          orientation: :horizontal
         )
 
       {provenance, node_in_graph?, history_page} =
@@ -572,7 +573,8 @@ defmodule Cadence.ServerWeb.ProjectPane do
     dag_layout =
       DAGLayout.layout(nodes,
         default_id: preview && preview.id,
-        intro_ms: intro_ms(node_total)
+        intro_ms: intro_ms(node_total),
+        orientation: :horizontal
       )
 
     # The selected node may be older than the cap, so it is never looked up in

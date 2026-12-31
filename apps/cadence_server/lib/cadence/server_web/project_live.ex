@@ -120,7 +120,7 @@ defmodule Cadence.ServerWeb.ProjectLive do
         </details>
 
         <div class="project-home">
-          <div class="dag-rail">
+          <div class="dag-rail" data-project-graph>
             <Core.callout :if={@node_total > @dag_layout.count} kind={:note}>
               <p>
                 Showing the newest {@dag_layout.count} of {@node_total} commits.

@@ -20,6 +20,7 @@ defmodule Cadence.Server.Application do
       Cadence.Server.Storage.TaskSupervisor,
       Cadence.Server.Storage.Repacker,
       Cadence.Server.ProposalCache,
+      Cadence.Server.SearchCache,
       Cadence.ServerWeb.Endpoint
     ]
 

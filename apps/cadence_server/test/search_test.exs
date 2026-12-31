@@ -1,0 +1,199 @@
+defmodule Cadence.Server.SearchTest do
+  use ExUnit.Case, async: false
+
+  import Cadence.ServerFixtures
+
+  alias Cadence.Server.{Repo, Search, SearchCache}
+
+  setup do
+    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: false)
+    SearchCache.clear()
+    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+    :ok
+  end
+
+  @t0 ~U[2026-12-31 12:00:00.000000Z]
+
+  describe "suggest/2" do
+    test "returns recent projects and sessions for an empty query" do
+      project = project(Ecto.UUID.generate(), %{name: "Cadence Demo", slug: "cadence-demo"})
+
+      node =
+        node_with_snapshot(
+          project,
+          %{"README.md" => "# Demo\n"},
+          %{message: "Add greeting helper", flags: [:functioning], created_at: @t0}
+        )
+
+      result = Search.suggest("")
+
+      assert result.query == ""
+      assert result.terms == []
+      assert result.lang_filter == nil
+
+      projects = Enum.find(result.groups, &(&1.kind == "projects"))
+      nodes = Enum.find(result.groups, &(&1.kind == "nodes"))
+      assert Enum.any?(projects.items, &(&1.slug == "cadence-demo"))
+      assert Enum.any?(nodes.items, &(&1.id == node.id and &1.message == "Add greeting helper"))
+      assert is_nil(Enum.find(result.groups, &(&1.kind == "contents")))
+    end
+
+    test "ranks projects, nodes, and file paths fuzzily" do
+      project = project(Ecto.UUID.generate(), %{name: "Cadence Demo", slug: "cadence-demo"})
+
+      node =
+        node_with_snapshot(
+          project,
+          %{
+            "README.md" => "# Cadence\nA calm, expressive source control browser.\n",
+            "lib/greeter.ex" => "defmodule Greeter do\n  def greet, do: :hello\nend\n",
+            "assets/app.js" => "export const greet = () => 'hello'\n"
+          },
+          %{message: "Add greeting helper", flags: [:functioning], pinned: true, created_at: @t0}
+        )
+
+      project_result = Search.suggest("cad dem")
+
+      assert [%{type: "project", slug: "cadence-demo"}] =
+               group(project_result, "projects").items
+
+      node_result = Search.suggest("greet")
+      assert Enum.any?(group(node_result, "nodes").items, &(&1.id == node.id))
+
+      content_result = Search.suggest("Greeter")
+      file = Enum.find(group(content_result, "contents").items, &(&1.path == "lib/greeter.ex"))
+      assert file.language == "Elixir"
+      assert file.project_slug == "cadence-demo"
+      assert file.node_id == node.id
+    end
+
+    test "matches file contents and returns a readable snippet" do
+      project = project(Ecto.UUID.generate(), %{name: "Docs", slug: "docs"})
+
+      node_with_snapshot(
+        project,
+        %{
+          "README.md" =>
+            "# Docs\n\nThis project keeps an expressive source control history in one place.\n",
+          "notes.txt" => "unrelated line\n"
+        },
+        %{message: "Docs", flags: [:functioning], created_at: @t0}
+      )
+
+      result = Search.suggest("expressive source control")
+      file = Enum.find(group(result, "contents").items, &(&1.path == "README.md"))
+
+      assert file.language == "Markdown"
+      assert file.snippet =~ "expressive source control"
+    end
+
+    test "supports lang: filters and exposes language suggestions" do
+      project = project(Ecto.UUID.generate(), %{name: "Mixed", slug: "mixed"})
+
+      node_with_snapshot(
+        project,
+        %{
+          "lib/app.ex" => "defmodule App do\nend\n",
+          "assets/app.js" => "export const app = true\n",
+          "README.md" => "# Mixed\n"
+        },
+        %{message: "Add app", flags: [:functioning], created_at: @t0}
+      )
+
+      filtered = Search.suggest("lang:elixir")
+      assert filtered.lang_filter == "elixir"
+      assert filtered.terms == []
+      contents = group(filtered, "contents").items
+      assert Enum.map(contents, & &1.path) == ["lib/app.ex"]
+      assert Enum.all?(contents, &(&1.language == "Elixir"))
+
+      languages = group(filtered, "languages").items
+      assert [%{name: "Elixir", slug: "elixir", query: "lang:elixir", file_count: 1}] = languages
+      assert is_nil(group(filtered, "projects"))
+      assert is_nil(group(filtered, "nodes"))
+
+      suggestion = Search.suggest("elixir")
+      assert Enum.any?(group(suggestion, "languages").items, &(&1.slug == "elixir"))
+      assert Enum.any?(group(suggestion, "contents").items, &(&1.language == "Elixir"))
+    end
+
+    test "redacts node messages and skips quarantined snapshots" do
+      secret = "ghp_123456789012345678901234567890123456"
+
+      project = project(Ecto.UUID.generate(), %{name: "Safe", slug: "safe"})
+
+      node_with_snapshot(
+        project,
+        %{"README.md" => "# Safe\n"},
+        %{message: "leak #{secret}", flags: [:functioning], created_at: @t0}
+      )
+
+      results = Search.suggest("leak")
+      node = Enum.find(group(results, "nodes").items, &(&1.project_slug == "safe"))
+      assert node.message =~ "[REDACTED]"
+      refute node.message =~ secret
+
+      quarantined = project(Ecto.UUID.generate(), %{name: "Quarantined", slug: "quarantined"})
+
+      node_with_snapshot(
+        quarantined,
+        %{".env" => "API_KEY=1234567890abcdef", "README.md" => "# hidden hello\n"},
+        %{message: "hidden secret", flags: [:functioning], created_at: @t0}
+      )
+
+      hidden = Search.suggest("hidden hello")
+      assert is_nil(group(hidden, "contents"))
+      refute inspect(hidden) =~ "# hidden hello"
+    end
+
+    test "binary blobs are not indexed" do
+      project = project(Ecto.UUID.generate(), %{name: "Files", slug: "files"})
+
+      node_with_snapshot(
+        project,
+        %{
+          "public.txt" => "unique needle text\n",
+          "image.bin" => <<0, 1, 2, 3, 4>>
+        },
+        %{message: "Files", flags: [:functioning], created_at: @t0}
+      )
+
+      result = Search.suggest("unique needle")
+      files = group(result, "contents").items
+      assert Enum.any?(files, &(&1.path == "public.txt"))
+      refute Enum.any?(files, &(&1.path == "image.bin"))
+    end
+
+    test "a snapshot with a sensitive path is quarantined from content search" do
+      project = project(Ecto.UUID.generate(), %{name: "Keys", slug: "keys"})
+
+      node_with_snapshot(
+        project,
+        %{
+          "public.txt" => "unique needle text\n",
+          "secret.pem" => "not a real key\n"
+        },
+        %{message: "Keys", flags: [:functioning], created_at: @t0}
+      )
+
+      result = Search.suggest("unique needle")
+      assert is_nil(group(result, "contents"))
+      refute inspect(result) =~ "unique needle text"
+    end
+  end
+
+  describe "language_for/1" do
+    test "maps common source extensions and special basenames" do
+      assert Search.language_for("lib/app.ex") == "Elixir"
+      assert Search.language_for("ui/App.tsx") == "TypeScript"
+      assert Search.language_for("README.md") == "Markdown"
+      assert Search.language_for("Dockerfile") == "Dockerfile"
+      assert Search.language_for("Makefile") == "Makefile"
+      assert Search.language_for("LICENSE") == nil
+    end
+  end
+
+  defp group(result, kind) do
+    Enum.find(result.groups, &(&1.kind == kind))
+  end
+end
