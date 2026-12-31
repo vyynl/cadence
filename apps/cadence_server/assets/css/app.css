@@ -1387,7 +1387,18 @@
   @media (min-width: 900px) {
     .spotlight-body {
       grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+      align-items: stretch;
+    }
+
+    .spotlight-chart-panel .node-chart {
+      display: flex;
+      flex: 1 1 auto;
       align-items: center;
+      min-height: 0;
+    }
+
+    .spotlight-chart-panel .node-chart-svg {
+      height: 100%;
     }
   }
 
@@ -1510,6 +1521,7 @@
     flex-direction: column;
     gap: 0.5rem;
     min-width: 0;
+    height: 100%;
     padding: 0.9rem 0.95rem 0.75rem;
     border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
     border-radius: var(--radius-box);
