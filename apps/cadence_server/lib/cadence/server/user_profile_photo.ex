@@ -16,6 +16,9 @@ defmodule Cadence.Server.UserProfilePhoto do
     field(:data, :binary, redact: true)
     field(:content_type, :string)
     field(:sha256, :string)
+    field(:crop_x, :float, default: 50.0)
+    field(:crop_y, :float, default: 50.0)
+    field(:crop_zoom, :float, default: 1.0)
     timestamps(type: :utc_datetime_usec)
   end
 end

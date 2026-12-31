@@ -135,6 +135,7 @@ const installSpotlight = () => {
 }
 
 const INSTALLED = Symbol.for("cadence.portfolio.installed")
+const PHOTO_CROP_INSTALLED = Symbol.for("cadence.portfolio.photoCrop.installed")
 
 const clampChannel = (value) => Math.min(255, Math.max(0, Number(value) || 0))
 
@@ -237,41 +238,52 @@ export function installStudioBlocks(root, pushEvent) {
   let dragged = null
   let moved = false
   let pointerY = null
-  let scrollFrame = null
+  let scrollTimer = null
 
   // Auto-scroll the page while a block is dragged near the viewport edges so
   // long studio layouts stay reachable without dropping the block first.
+  // Upward scrolling begins as soon as the pointer enters the sticky header
+  // bar (Account / Dashboard Config / Security keys tabs); the bottom edge
+  // keeps a matching viewport-edge zone. An interval loop (not dragover
+  // callbacks) keeps scrolling while the pointer is held still.
   const AUTO_SCROLL_EDGE = 110
   const AUTO_SCROLL_MAX_SPEED = 18
+  const AUTO_SCROLL_INTERVAL_MS = 16
+
+  const stickyHeaderBottom = () => {
+    const header = document.querySelector(".site-header")
+    if (!header) return AUTO_SCROLL_EDGE * 0.5
+    return Math.max(0, header.getBoundingClientRect().bottom)
+  }
 
   const autoScrollStep = () => {
-    if (!dragged || pointerY === null) {
-      scrollFrame = null
-      return
-    }
+    if (!dragged || pointerY === null) return
 
     const viewport = window.innerHeight || document.documentElement.clientHeight
+    const topEdge = stickyHeaderBottom() + 8
     let delta = 0
 
-    if (pointerY < AUTO_SCROLL_EDGE) {
-      const ratio = (AUTO_SCROLL_EDGE - pointerY) / AUTO_SCROLL_EDGE
-      delta = -Math.max(1, Math.ceil(Math.pow(Math.min(ratio, 1), 1.6) * AUTO_SCROLL_MAX_SPEED))
+    if (pointerY <= topEdge) {
+      const ratio = Math.min(1, Math.max(0, (topEdge - pointerY) / Math.max(topEdge, 1)))
+      const speed = Math.ceil((0.35 + 0.65 * ratio) * AUTO_SCROLL_MAX_SPEED)
+      delta = -Math.max(4, speed)
     } else if (pointerY > viewport - AUTO_SCROLL_EDGE) {
-      const ratio = (pointerY - (viewport - AUTO_SCROLL_EDGE)) / AUTO_SCROLL_EDGE
-      delta = Math.max(1, Math.ceil(Math.pow(Math.min(ratio, 1), 1.6) * AUTO_SCROLL_MAX_SPEED))
+      const ratio = Math.min(1, (pointerY - (viewport - AUTO_SCROLL_EDGE)) / AUTO_SCROLL_EDGE)
+      delta = Math.max(1, Math.ceil(Math.pow(ratio, 1.6) * AUTO_SCROLL_MAX_SPEED))
     }
 
     if (delta !== 0) window.scrollBy(0, delta)
-    scrollFrame = window.requestAnimationFrame(autoScrollStep)
   }
 
   const startAutoScroll = () => {
-    if (scrollFrame === null) scrollFrame = window.requestAnimationFrame(autoScrollStep)
+    if (scrollTimer === null) {
+      scrollTimer = window.setInterval(autoScrollStep, AUTO_SCROLL_INTERVAL_MS)
+    }
   }
 
   const stopAutoScroll = () => {
-    if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame)
-    scrollFrame = null
+    if (scrollTimer !== null) window.clearInterval(scrollTimer)
+    scrollTimer = null
     pointerY = null
   }
 
@@ -410,12 +422,14 @@ export function installStudioBlocks(root, pushEvent) {
 
       if (standaloneAtDropZone(dragged, dropZone)) return
 
-      const next = dropZone.nextElementSibling
-      const nextIsRow = next && next.matches("[data-studio-row]")
       const newRow = createRowFor(dragged)
       flip(() => {
-        if (nextIsRow) root.insertBefore(newRow, next)
-        else root.insertBefore(newRow, dropZone.nextSibling || null)
+        const anchor = dropZone.nextElementSibling
+        if (anchor && anchor.matches("[data-studio-row]") && anchor.parentNode === root) {
+          root.insertBefore(newRow, anchor)
+        } else {
+          root.appendChild(newRow)
+        }
         removeEmptyRows()
         refreshStudioRows(root)
       })
@@ -479,6 +493,22 @@ export function installStudioBlocks(root, pushEvent) {
     if (typeof event.clientY === "number" && event.clientY > 0) pointerY = event.clientY
   }
 
+  // While a studio block is being dragged, accept dragover/drop across the
+  // whole document (including the sticky header) so the browser never treats
+  // dropping over the top chrome as a default drop/navigation error.
+  const onDocumentDragOver = (event) => {
+    if (!dragged) return
+    if (typeof event.clientY === "number") pointerY = event.clientY
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+  }
+
+  const onDocumentDrop = (event) => {
+    if (!dragged) return
+    event.preventDefault()
+    if (!root.contains(event.target)) finishDrag()
+  }
+
   const onDragEnd = () => {
     if (!dragged) {
       stopAutoScroll()
@@ -514,6 +544,8 @@ export function installStudioBlocks(root, pushEvent) {
   root.addEventListener("drag", onDrag)
   root.addEventListener("drop", onDrop)
   root.addEventListener("dragend", onDragEnd)
+  document.addEventListener("dragover", onDocumentDragOver)
+  document.addEventListener("drop", onDocumentDrop)
 
   return () => {
     stopAutoScroll()
@@ -522,11 +554,202 @@ export function installStudioBlocks(root, pushEvent) {
     root.removeEventListener("drag", onDrag)
     root.removeEventListener("drop", onDrop)
     root.removeEventListener("dragend", onDragEnd)
+    document.removeEventListener("dragover", onDocumentDragOver)
+    document.removeEventListener("drop", onDocumentDrop)
   }
+}
+
+const installPhotoCrop = () => {
+  if (window[PHOTO_CROP_INSTALLED]) return
+  window[PHOTO_CROP_INSTALLED] = true
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
+  const parse = (value, fallback) => {
+    const parsed = Number.parseFloat(value)
+    return Number.isFinite(parsed) ? parsed : fallback
+  }
+
+  const dialogState = (dialog) => ({
+    x: parse(dialog.querySelector('[data-photo-crop-input="x"]')?.value, 50),
+    y: parse(dialog.querySelector('[data-photo-crop-input="y"]')?.value, 50),
+    zoom: parse(dialog.querySelector('[data-photo-crop-input="zoom"]')?.value, 1)
+  })
+
+  const applyCropState = (dialog, state) => {
+    if (!dialog) return null
+    const x = clamp(state.x, 0, 100)
+    const y = clamp(state.y, 0, 100)
+    const zoom = clamp(state.zoom, 1, 3)
+    const img = dialog.querySelector("[data-photo-crop-preview]")
+    const zoomInput = dialog.querySelector("[data-photo-crop-zoom]")
+    const xInput = dialog.querySelector('[data-photo-crop-input="x"]')
+    const yInput = dialog.querySelector('[data-photo-crop-input="y"]')
+    const zoomField = dialog.querySelector('[data-photo-crop-input="zoom"]')
+    const tx = (x - 50) * (zoom - 1)
+    const ty = (y - 50) * (zoom - 1)
+
+    if (img) {
+      img.style.objectPosition = `${x}% ${y}%`
+      img.style.transform = `translate(${tx}%, ${ty}%) scale(${zoom})`
+    }
+    if (xInput) xInput.value = x.toFixed(2)
+    if (yInput) yInput.value = y.toFixed(2)
+    if (zoomField) zoomField.value = zoom.toFixed(2)
+    if (zoomInput && document.activeElement !== zoomInput) {
+      zoomInput.value = String(zoom)
+    }
+    return {x, y, zoom}
+  }
+
+  const openCropDialog = (button) => {
+    const scope = button.closest("#profile-picture") || document
+    const dialog = scope.querySelector("[data-photo-crop-dialog]")
+    if (!dialog) return
+    const stage = dialog.querySelector("[data-photo-crop-stage]")
+    if (!stage) return
+    applyCropState(dialog, {
+      x: parse(stage.dataset.cropX, 50),
+      y: parse(stage.dataset.cropY, 50),
+      zoom: parse(stage.dataset.cropZoom, 1)
+    })
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal()
+    } else {
+      dialog.setAttribute("open", "")
+    }
+  }
+
+  const closeCropDialog = (dialog) => {
+    if (!dialog) return
+    if (typeof dialog.close === "function") {
+      if (dialog.open) dialog.close()
+    } else {
+      dialog.removeAttribute("open")
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null
+    if (!target) return
+
+    const openButton = target.closest("[data-photo-crop-open]")
+    if (openButton) {
+      event.preventDefault()
+      openCropDialog(openButton)
+      return
+    }
+
+    const closeButton = target.closest("[data-photo-crop-close]")
+    if (closeButton) {
+      event.preventDefault()
+      closeCropDialog(closeButton.closest("[data-photo-crop-dialog]"))
+      return
+    }
+
+    const resetButton = target.closest("[data-photo-crop-reset]")
+    if (resetButton) {
+      event.preventDefault()
+      applyCropState(resetButton.closest("[data-photo-crop-dialog]"), {x: 50, y: 50, zoom: 1})
+    }
+  })
+
+  document.addEventListener(
+    "input",
+    (event) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (!target.matches("[data-photo-crop-zoom]")) return
+      const dialog = target.closest("[data-photo-crop-dialog]")
+      const state = dialogState(dialog)
+      applyCropState(dialog, {x: state.x, y: state.y, zoom: parse(target.value, 1)})
+    },
+    true
+  )
+
+  document.addEventListener("keydown", (event) => {
+    const stage =
+      event.target instanceof Element ? event.target.closest("[data-photo-crop-stage]") : null
+    if (!stage) return
+    const deltas = {
+      ArrowLeft: [-2, 0],
+      ArrowRight: [2, 0],
+      ArrowUp: [0, -2],
+      ArrowDown: [0, 2]
+    }
+    const delta = deltas[event.key]
+    if (!delta) return
+    event.preventDefault()
+    const dialog = stage.closest("[data-photo-crop-dialog]")
+    const state = dialogState(dialog)
+    applyCropState(dialog, {
+      x: state.x + delta[0],
+      y: state.y + delta[1],
+      zoom: state.zoom
+    })
+  })
+
+  let cropDrag = null
+
+  document.addEventListener("pointerdown", (event) => {
+    const stage =
+      event.target instanceof Element ? event.target.closest("[data-photo-crop-stage]") : null
+    if (!stage) return
+    const dialog = stage.closest("[data-photo-crop-dialog]")
+    if (!dialog) return
+    event.preventDefault()
+    const rect = stage.getBoundingClientRect()
+    const state = dialogState(dialog)
+    cropDrag = {
+      pointerId: event.pointerId,
+      stage,
+      dialog,
+      rect,
+      startX: state.x,
+      startY: state.y,
+      zoom: state.zoom,
+      clientX: event.clientX,
+      clientY: event.clientY
+    }
+    stage.classList.add("is-dragging-crop")
+    try {
+      stage.setPointerCapture(event.pointerId)
+    } catch (_error) {
+      // Pointer capture is best-effort; document listeners still track it.
+    }
+  })
+
+  document.addEventListener("pointermove", (event) => {
+    if (!cropDrag || event.pointerId !== cropDrag.pointerId) return
+    event.preventDefault()
+    const factor = 100 / Math.max(1, cropDrag.zoom)
+    const x =
+      cropDrag.startX - ((event.clientX - cropDrag.clientX) / cropDrag.rect.width) * factor
+    const y =
+      cropDrag.startY - ((event.clientY - cropDrag.clientY) / cropDrag.rect.height) * factor
+    applyCropState(cropDrag.dialog, {x, y, zoom: cropDrag.zoom})
+  })
+
+  const endCropDrag = (event) => {
+    if (!cropDrag) return
+    if (event.pointerId !== undefined && event.pointerId !== cropDrag.pointerId) return
+    cropDrag.stage.classList.remove("is-dragging-crop")
+    try {
+      if (cropDrag.stage.hasPointerCapture(cropDrag.pointerId)) {
+        cropDrag.stage.releasePointerCapture(cropDrag.pointerId)
+      }
+    } catch (_error) {
+      // Ignore capture cleanup failures.
+    }
+    cropDrag = null
+  }
+
+  document.addEventListener("pointerup", endCropDrag)
+  document.addEventListener("pointercancel", endCropDrag)
 }
 
 export function installPortfolio() {
   installRgbPickers()
+  installPhotoCrop()
   installSpotlight()
 
   const grid = document.querySelector("[data-portfolio-grid]")

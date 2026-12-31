@@ -111,6 +111,7 @@ defmodule Cadence.ServerWeb.Router do
     post("/account/security/keys/:id/delete", AccountSecurityController, :delete)
 
     post("/account/profile/photo", ProfilePhotoController, :update, log: false)
+    post("/account/profile/photo/crop", ProfilePhotoController, :crop)
     post("/account/profile/photo/delete", ProfilePhotoController, :delete)
 
     # Public passkey sign-in ceremony (the POST sets the session).

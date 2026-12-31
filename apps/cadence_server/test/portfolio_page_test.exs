@@ -132,6 +132,8 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
                <<0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, "png">>
              )
 
+    assert {:ok, _cropped} = ProfilePhotos.update_crop(user.id, 25, 75, 2.0)
+
     blocks = [
       %{"id" => "spotlight", "type" => "spotlight", "variant" => "default", "config" => %{}},
       %{"id" => "projects", "type" => "projects", "variant" => "default", "config" => %{}},
@@ -180,6 +182,8 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
     assert html =~ ~s(data-block-variant="compact")
     assert html =~ "data-portfolio-bio"
     assert html =~ ~s(src="/avatars/#{user.id}?v=)
+    assert html =~ "object-position: 25% 75%"
+    assert html =~ "scale(2)"
     assert html =~ "Ada Lovelace"
     assert html =~ "Engineer"
     assert html =~ "Line one\nLine two"

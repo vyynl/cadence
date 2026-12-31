@@ -26,6 +26,9 @@ defmodule Cadence.Server.ProfilePhotosTest do
     assert {:ok, summary} = ProfilePhotos.set_upload(user.id, @png)
     assert summary.kind == "upload"
     assert summary.user_id == user.id
+    assert summary.crop_x == 50.0
+    assert summary.crop_y == 50.0
+    assert summary.crop_zoom == 1.0
     assert String.starts_with?(ProfilePhotos.src(summary), "/avatars/#{user.id}?v=")
 
     assert {:ok, %{data: @png, content_type: "image/png", sha256: sha}} =
@@ -77,10 +80,39 @@ defmodule Cadence.Server.ProfilePhotosTest do
     assert ProfilePhotos.summary("not-a-uuid") == nil
   end
 
-  test "the migration created the profile photo table", %{user: user} do
+  test "stores validated crop focal points/zoom and resets them on a new picture", %{user: user} do
+    assert {:error, :no_photo} = ProfilePhotos.update_crop(user.id, 25, 75, 2)
+
+    assert {:ok, _summary} = ProfilePhotos.set_upload(user.id, @png)
+    assert {:ok, cropped} = ProfilePhotos.update_crop(user.id, "25", 75, 2.0)
+    assert cropped.crop_x == 25.0
+    assert cropped.crop_y == 75.0
+    assert cropped.crop_zoom == 2.0
+
+    style = ProfilePhotos.crop_style(cropped)
+    assert style =~ "object-position: 25% 75%"
+    assert style =~ "translate(-25%, 25%)"
+    assert style =~ "scale(2)"
+
+    for {x, y, zoom} <- [{101, 50, 1}, {-1, 50, 1}, {50, 50, 0.5}, {50, 50, 4}, {"nope", 50, 1}] do
+      assert {:error, :invalid_crop} = ProfilePhotos.update_crop(user.id, x, y, zoom)
+    end
+
+    assert {:ok, reset} = ProfilePhotos.set_url(user.id, "https://example.com/me.jpg")
+    assert reset.crop_x == 50.0
+    assert reset.crop_y == 50.0
+    assert reset.crop_zoom == 1.0
+  end
+
+  test "the migration created the profile photo table and crop columns", %{user: user} do
     assert %{rows: [[1]]} =
              Repo.query!(
                "SELECT count(*) FROM information_schema.tables WHERE table_name = 'user_profile_photos'"
+             )
+
+    assert %{rows: [[3]]} =
+             Repo.query!(
+               "SELECT count(*) FROM information_schema.columns WHERE table_name = 'user_profile_photos' AND column_name IN ('crop_x', 'crop_y', 'crop_zoom')"
              )
 
     assert {:ok, _summary} = ProfilePhotos.set_upload(user.id, @jpeg)

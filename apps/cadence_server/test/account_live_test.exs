@@ -64,6 +64,12 @@ defmodule Cadence.ServerWeb.AccountLiveTest do
     assert html =~ ~s(src="https://example.com/me.jpg")
     assert html =~ "Remove profile picture"
     assert html =~ ~s(name="photo_url")
+    assert html =~ "data-photo-crop-open"
+    assert html =~ "data-photo-crop-dialog"
+    assert html =~ "data-photo-crop-stage"
+    assert html =~ "data-photo-crop-zoom"
+    assert html =~ "Save crop"
+    assert html =~ ~s(action="/account/profile/photo/crop")
   end
 
   test "lists the account's daemon tokens and hides other accounts' tokens", %{

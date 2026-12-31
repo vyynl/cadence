@@ -93,7 +93,10 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
 
     assert html =~ "Profile picture"
     assert html =~ ~s(action="/account/profile/photo")
+    assert html =~ ~s(action="/account/profile/photo/crop")
+    assert html =~ "data-photo-crop-dialog"
     assert html =~ ~s(value="/account/portfolio")
+    assert html =~ "Dashboard Config"
     assert html =~ "Add Portrait card"
     assert html =~ "Add Compact row"
     assert html =~ "Add Text only"

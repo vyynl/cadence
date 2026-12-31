@@ -94,6 +94,55 @@ defmodule Cadence.ServerWeb.ProfilePhotoControllerTest do
     assert ProfilePhotos.summary(user.id) == nil
   end
 
+  test "saves crop focal point and zoom, and rejects invalid crops", %{conn: conn, user: user} do
+    assert {:ok, _summary} = ProfilePhotos.set_upload(user.id, @png)
+    conn = H.signed_conn(conn, user)
+
+    response =
+      post(conn, "/account/profile/photo/crop", %{
+        "crop_x" => "25",
+        "crop_y" => "75",
+        "crop_zoom" => "2",
+        "return_to" => "/account/portfolio"
+      })
+
+    assert redirected_to(response) == "/account/portfolio"
+    assert Phoenix.Flash.get(response.assigns.flash, :info) == "Profile picture crop updated."
+    summary = ProfilePhotos.summary(user.id)
+    assert summary.crop_x == 25.0
+    assert summary.crop_y == 75.0
+    assert summary.crop_zoom == 2.0
+
+    invalid =
+      post(build_conn(), "/account/profile/photo/crop", %{
+        "crop_x" => "500",
+        "crop_y" => "50",
+        "crop_zoom" => "1"
+      })
+
+    assert redirected_to(invalid) == "/sign-in"
+  end
+
+  test "rejects malformed crop params without changing the saved crop", %{conn: conn, user: user} do
+    assert {:ok, _summary} = ProfilePhotos.set_upload(user.id, @png)
+    assert {:ok, _summary} = ProfilePhotos.update_crop(user.id, 30, 40, 1.5)
+    conn = H.signed_conn(conn, user)
+
+    response =
+      post(conn, "/account/profile/photo/crop", %{
+        "crop_x" => "nope",
+        "crop_y" => "40",
+        "crop_zoom" => "1.5"
+      })
+
+    assert redirected_to(response) == "/account"
+    assert Phoenix.Flash.get(response.assigns.flash, :error) =~ "Could not save that crop"
+    summary = ProfilePhotos.summary(user.id)
+    assert summary.crop_x == 30.0
+    assert summary.crop_y == 40.0
+    assert summary.crop_zoom == 1.5
+  end
+
   test "removes the profile picture and the avatar route returns 404 afterwards", %{
     conn: conn,
     user: user

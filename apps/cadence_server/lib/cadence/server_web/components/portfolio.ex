@@ -366,12 +366,19 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
     subtitle = config["subtitle"] || ""
     body = config["body"] || ""
 
-    photo =
+    {photo, photo_style} =
       case {assigns.block.variant, config["photo_source"]} do
-        {"text", _source} -> nil
-        {_variant, "none"} -> nil
-        {_variant, "url"} -> config["photo_url"]
-        {_variant, _account} -> ProfilePhotos.src(assigns.avatar)
+        {"text", _source} ->
+          {nil, nil}
+
+        {_variant, "none"} ->
+          {nil, nil}
+
+        {_variant, "url"} ->
+          {config["photo_url"], nil}
+
+        {_variant, _account} ->
+          {ProfilePhotos.src(assigns.avatar), ProfilePhotos.crop_style(assigns.avatar)}
       end
 
     assigns =
@@ -380,6 +387,7 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
       |> assign(:subtitle, subtitle)
       |> assign(:body, body)
       |> assign(:photo, photo)
+      |> assign(:photo_style, photo_style)
       |> assign(:initial, initial_of(title))
 
     ~H"""
@@ -395,6 +403,7 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
           src={@photo}
           alt={"Profile picture of #{@title}"}
           class="bio-photo"
+          style={@photo_style}
         />
         <span :if={!@photo} class="bio-monogram" aria-hidden="true">{@initial}</span>
       </div>

@@ -449,7 +449,7 @@ defmodule Cadence.ServerWeb.Components.Shell do
         tabs ++
           [
             %{
-              label: "Portfolio",
+              label: "Dashboard Config",
               path: "/account/portfolio",
               icon: "settings",
               active: active == :portfolio

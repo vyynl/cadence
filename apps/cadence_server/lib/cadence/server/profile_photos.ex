@@ -22,6 +22,9 @@ defmodule Cadence.Server.ProfilePhotos do
           required(:kind) => String.t(),
           required(:url) => String.t() | nil,
           required(:sha256) => String.t() | nil,
+          required(:crop_x) => float(),
+          required(:crop_y) => float(),
+          required(:crop_zoom) => float(),
           required(:updated_at) => DateTime.t() | nil
         }
 
@@ -46,6 +49,26 @@ defmodule Cadence.Server.ProfilePhotos do
 
   def src(_summary), do: nil
 
+  @doc """
+  Inline CSS style applying the saved crop/focal point and zoom to an image in
+  a fixed frame. Numeric values only, clamped to the validated range.
+  """
+  @spec crop_style(summary() | nil) :: String.t() | nil
+  def crop_style(nil), do: nil
+
+  def crop_style(%{crop_x: x, crop_y: y, crop_zoom: zoom}) do
+    x = clamp_float(x, 0.0, 100.0, 50.0)
+    y = clamp_float(y, 0.0, 100.0, 50.0)
+    zoom = clamp_float(zoom, 1.0, 3.0, 1.0)
+    _ = zoom
+    tx = (x - 50.0) * (zoom - 1.0)
+    ty = (y - 50.0) * (zoom - 1.0)
+
+    "object-position: #{num(x)}% #{num(y)}%; transform: translate(#{num(tx)}%, #{num(ty)}%) scale(#{num(zoom)});"
+  end
+
+  def crop_style(_summary), do: nil
+
   @doc "Fetch a user's profile picture metadata (never the image bytes)."
   @spec summary(term()) :: summary() | nil
   def summary(user_id) do
@@ -59,6 +82,9 @@ defmodule Cadence.Server.ProfilePhotos do
                  kind: p.kind,
                  url: p.url,
                  sha256: p.sha256,
+                 crop_x: p.crop_x,
+                 crop_y: p.crop_y,
+                 crop_zoom: p.crop_zoom,
                  updated_at: p.updated_at
                }
              )
@@ -68,6 +94,9 @@ defmodule Cadence.Server.ProfilePhotos do
         kind: photo.kind,
         url: photo.url,
         sha256: photo.sha256,
+        crop_x: photo.crop_x || 50.0,
+        crop_y: photo.crop_y || 50.0,
+        crop_zoom: photo.crop_zoom || 1.0,
         updated_at: photo.updated_at
       }
     else
@@ -75,6 +104,35 @@ defmodule Cadence.Server.ProfilePhotos do
     end
   rescue
     _error -> nil
+  end
+
+  @doc """
+  Save a profile picture's crop focal point (`crop_x`/`crop_y` percentages)
+  and zoom (`crop_zoom` 1–3). Requires an existing picture.
+  """
+  @spec update_crop(term(), term(), term(), term()) ::
+          {:ok, summary()} | {:error, :invalid_crop | :no_photo | :save_failed}
+  def update_crop(user_id, crop_x, crop_y, crop_zoom) do
+    with {:ok, x} <- parse_crop_number(crop_x, 0.0, 100.0),
+         {:ok, y} <- parse_crop_number(crop_y, 0.0, 100.0),
+         {:ok, zoom} <- parse_crop_number(crop_zoom, 1.0, 3.0),
+         {:ok, id} <- UUID.cast(user_id) do
+      now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
+
+      case Repo.update_all(
+             from(p in UserProfilePhoto, where: p.user_id == ^id),
+             set: [crop_x: x, crop_y: y, crop_zoom: zoom, updated_at: now]
+           ) do
+        {1, _} -> {:ok, summary(id)}
+        {0, _} -> {:error, :no_photo}
+        _other -> {:error, :save_failed}
+      end
+    else
+      {:error, :invalid_crop} -> {:error, :invalid_crop}
+      _other -> {:error, :save_failed}
+    end
+  rescue
+    _error -> {:error, :save_failed}
   end
 
   @doc "The public `src` for `user_id`, or `nil`."
@@ -97,7 +155,16 @@ defmodule Cadence.Server.ProfilePhotos do
   @spec set_url(term(), term()) :: {:ok, summary()} | {:error, atom()}
   def set_url(user_id, url) do
     with {:ok, clean} <- normalize_url(url),
-         attrs = %{kind: "url", url: clean, data: nil, content_type: nil, sha256: nil},
+         attrs = %{
+           kind: "url",
+           url: clean,
+           data: nil,
+           content_type: nil,
+           sha256: nil,
+           crop_x: 50.0,
+           crop_y: 50.0,
+           crop_zoom: 1.0
+         },
          {:ok, summary} <- upsert(user_id, attrs) do
       {:ok, summary}
     end
@@ -169,7 +236,10 @@ defmodule Cadence.Server.ProfilePhotos do
           url: nil,
           data: bytes,
           content_type: content_type,
-          sha256: :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
+          sha256: :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower),
+          crop_x: 50.0,
+          crop_y: 50.0,
+          crop_zoom: 1.0
         }
 
         upsert(user_id, attrs)
@@ -180,11 +250,19 @@ defmodule Cadence.Server.ProfilePhotos do
     with {:ok, id} <- UUID.cast(user_id) do
       now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
 
-      photo =
-        struct(
-          %UserProfilePhoto{user_id: id},
-          Map.merge(attrs, %{inserted_at: now, updated_at: now})
-        )
+      photo = %UserProfilePhoto{
+        user_id: id,
+        kind: attrs.kind,
+        url: attrs.url,
+        data: attrs.data,
+        content_type: attrs.content_type,
+        sha256: attrs.sha256,
+        crop_x: attrs.crop_x,
+        crop_y: attrs.crop_y,
+        crop_zoom: attrs.crop_zoom,
+        inserted_at: now,
+        updated_at: now
+      }
 
       try do
         Repo.insert!(photo,
@@ -195,6 +273,9 @@ defmodule Cadence.Server.ProfilePhotos do
               data: attrs.data,
               content_type: attrs.content_type,
               sha256: attrs.sha256,
+              crop_x: attrs.crop_x,
+              crop_y: attrs.crop_y,
+              crop_zoom: attrs.crop_zoom,
               updated_at: now
             ]
           ],
@@ -208,5 +289,50 @@ defmodule Cadence.Server.ProfilePhotos do
     else
       :error -> {:error, :save_failed}
     end
+  end
+
+  defp parse_crop_number(value, min, max) do
+    number =
+      case value do
+        value when is_float(value) ->
+          value
+
+        value when is_integer(value) ->
+          value * 1.0
+
+        value when is_binary(value) ->
+          case Float.parse(String.trim(value)) do
+            {parsed, ""} -> parsed
+            _other -> nil
+          end
+
+        _other ->
+          nil
+      end
+
+    cond do
+      not is_float(number) -> {:error, :invalid_crop}
+      not (number >= min and number <= max) -> {:error, :invalid_crop}
+      true -> {:ok, Float.round(number, 2)}
+    end
+  end
+
+  defp clamp_float(value, min, max, _default) when is_number(value) do
+    value |> max(min) |> min(max) |> Float.round(2)
+  end
+
+  defp clamp_float(_value, _min, _max, default), do: default
+
+  defp num(value) do
+    value
+    |> Float.round(2)
+    |> :erlang.float_to_binary(decimals: 2)
+    |> String.trim_trailing("0")
+    |> String.trim_trailing(".")
+    |> then(fn
+      "" -> "0"
+      "-0" -> "0"
+      formatted -> formatted
+    end)
   end
 end

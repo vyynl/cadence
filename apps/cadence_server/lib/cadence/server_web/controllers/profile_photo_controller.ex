@@ -36,6 +36,32 @@ defmodule Cadence.ServerWeb.ProfilePhotoController do
     end)
   end
 
+  def crop(conn, params) do
+    with_user(conn, params, fn conn, user, return_to ->
+      case ProfilePhotos.update_crop(
+             user.id,
+             Map.get(params, "crop_x"),
+             Map.get(params, "crop_y"),
+             Map.get(params, "crop_zoom")
+           ) do
+        {:ok, _summary} ->
+          conn
+          |> put_flash(:info, "Profile picture crop updated.")
+          |> redirect(to: return_to)
+
+        {:error, :no_photo} ->
+          conn
+          |> put_flash(:error, "Add a profile picture before adjusting its crop.")
+          |> redirect(to: return_to)
+
+        {:error, _reason} ->
+          conn
+          |> put_flash(:error, "Could not save that crop. Try again.")
+          |> redirect(to: return_to)
+      end
+    end)
+  end
+
   def delete(conn, params) do
     with_user(conn, params, fn conn, user, return_to ->
       :ok = ProfilePhotos.clear(user.id)
