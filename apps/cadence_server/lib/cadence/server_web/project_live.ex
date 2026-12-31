@@ -110,8 +110,8 @@ defmodule Cadence.ServerWeb.ProjectLive do
 
         <div class="project-home">
           <div class={["project-overview", if(!@members, do: "project-overview-solo")]}>
-            <details :if={@members} class="members-panel section-card">
-              <summary>Members ({length(@members)})</summary>
+            <section :if={@members} class="members-panel section-card" aria-label="Project members">
+              <p class="eyebrow members-panel-title">Members ({length(@members)})</p>
               <ul>
                 <li :for={%{membership: membership, user: user} <- @members}>
                   <span>{member_name(user, membership.user_id)}</span>
@@ -119,7 +119,7 @@ defmodule Cadence.ServerWeb.ProjectLive do
                   <span :if={membership.approver} class="muted text-xs">approver</span>
                 </li>
               </ul>
-            </details>
+            </section>
 
             <div class="dag-rail" data-project-graph>
               <Core.callout :if={@node_total > @dag_layout.count} kind={:note}>

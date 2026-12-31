@@ -1929,7 +1929,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
-    align-items: start;
+    align-items: stretch;
   }
 
   .project-overview-solo {
@@ -2228,21 +2228,18 @@
   }
 
   .members-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
     margin: 0;
   }
 
-  .members-panel summary {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    cursor: pointer;
-    color: var(--muted);
-    font-size: 0.9rem;
-    font-weight: 500;
+  .members-panel-title {
+    margin: 0 0 0.6rem;
   }
 
   .members-panel ul {
-    margin: 0.6rem 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
     display: flex;
