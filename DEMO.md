@@ -33,6 +33,14 @@ docker compose -f docker-compose.demo.yml down -v
 
 - **Portfolio** (`/`) — switch spotlight tabs, filter projects with the top or
   index search, hover recent-node charts, and toggle light/dark theme.
+- **Dashboard Config** (`/account/portfolio`, signed in as the demo owner) —
+  change the palette/branding, upload or link and crop a profile picture, add
+  Bio, Stats, Recent activity, or Markdown Note blocks from the block library
+  (hover a variation button to preview it), drag blocks between rows, and watch
+  the live preview before saving. Changes are live on `/` after **Save
+  changes**; **Reset to defaults** restores the original dashboard.
+- **Account profile** (`/account`) — manage the profile picture used by Bio
+  blocks, including upload/link, click-to-crop/zoom, and removal.
 - **Project overview** (`/p/cadence-demo`) — select nodes in the DAG, browse
   directories and files, and open any `.md` file to see rendered Markdown with
   syntax-highlighted fenced code.

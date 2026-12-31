@@ -69,12 +69,19 @@ store and never trusts raw user HTML.
 - **Portfolio** — project spotlight with real recent-node charts, activity
   ordering, fuzzy search, persisted light/dark theme, and View Transition
   navigation.
+- **Dashboard Config (Portfolio Studio)** — admin-only `/account/portfolio`
+  (site-admin flag on `users`) backed by singleton JSONB `portfolio_settings`:
+  curated/custom palette, dynamic logo and favicon, branding copy, profile
+  picture upload/link/crop, a block catalog (Bio, automated Stats/Recent
+  activity, Markdown Note variants), and whole-box drag/link rows with live
+  preview. Defaults preserve the existing dashboard; public content stays
+  read-only.
 - **Project workspace** — read-only DAG rail, selected-node pane, repository
   tree/file view, rendered READMEs and Markdown files, and paged history.
 - **Markdown** — sanitized `MDEx` rendering with raw HTML disabled; clicked
-  Markdown files use the same pipeline as the README. Fenced code blocks are
-  syntax-highlighted server-side with MDEx’s Lumis engine using light/dark
-  `light-dark()` styles.
+  Markdown files, READMEs, and portfolio Note blocks use the same pipeline.
+  Fenced code blocks are syntax-highlighted server-side with MDEx’s Lumis
+  engine using light/dark `light-dark()` styles.
 - **Motion and shell** — shared Phoenix components, Tailwind/DaisyUI design
   system, accessible theme toggle, responsive mobile tabs/drawer, and
   pointer-origin page/local-region blooms honoring `prefers-reduced-motion`.
@@ -100,8 +107,9 @@ files, or content.
 
 Both daemon and server write loose Git objects and pack v2/idx v2 files through
 `Cadence.Shared.GitStore`; the server runs a verified background repacker.
-PostgreSQL stores accounts, projects, nodes, proposals, incidents, runs, and
-sync ledgers. Docker actions are parsed from the snapshot’s
+PostgreSQL stores accounts, projects, nodes, proposals, incidents, runs,
+portfolio settings, profile pictures (separate from `users`), and sync ledgers.
+Docker actions are parsed from the snapshot’s
 `actions/manifest.json` and executed by the server through an allowlisted
 socket proxy, with bounded resources, captured logs, and artifacts in
 `/data/artifacts`.

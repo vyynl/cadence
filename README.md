@@ -58,10 +58,12 @@ for compose/release installs, manual registration, Neovim, and `mix cad.tui`.
 
 - **Portfolio dashboard** — project spotlight with real recent-node charts,
   activity-ordered cards, fuzzy search, and a persisted light/dark theme.
-  Site admins can customize palette, branding, favicon, profile picture, and a
-  draggable block layout (Bio, automated stats/activity, notes, and project
-  blocks) from `/account/portfolio`; profile pictures are also managed from
-  Account settings.
+  Site admins customize palette, branding, favicon, profile picture, and a
+  draggable block layout from **Dashboard Config** (`/account/portfolio`):
+  Bio blocks (with profile photo, upload/link, and crop/zoom), automated
+  stats/activity, Markdown notes, and project blocks, with hover previews for
+  each block variation. Profile pictures are also managed from Account
+  settings.
 - **Project workspace** — read-only DAG rail, node pane, repository browser,
   rendered README and Markdown files (syntax-highlighted code), and paged
   history.
@@ -108,7 +110,9 @@ Seeded server at <http://localhost:4000>; credentials and tour are in
 
 ## Screenshots
 
-![Portfolio dashboard: project spotlight, recent-node chart, search, and project cards](.github/assets/portfolio-ui.png)
+![Portfolio dashboard: project spotlight, recent-node chart, search, project cards, and Powered by Cadence footer](.github/assets/portfolio-ui.png)
+
+![Dashboard Config: profile picture panel, branding controls, live portfolio preview, and account tabs](.github/assets/studio-ui.png)
 
 ![Cadence project overview: DAG rail beside a rendered repository snapshot with syntax-highlighted Markdown code](.github/assets/dag-ui.png)
 

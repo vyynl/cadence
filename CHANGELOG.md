@@ -98,8 +98,12 @@ Notable changes to Cadence. The format follows
 - Root documentation rewritten as concise, task-oriented guides. The published
   surface remains the root `*.md` files plus `examples/`; env descriptions live
   only in `.env.example` and `.env.daemon.example`. README screenshots refreshed
-  with the portfolio dashboard, updated project overview (including highlighted
-  Markdown code), and the existing Neovim sync capture.
+  with the portfolio dashboard (including the “Powered by Cadence” footer),
+  the new **Dashboard Config** screen, the updated project overview (including
+  highlighted Markdown code), and the existing Neovim sync capture. Demo,
+  architecture, deployment, security, and development docs cover Dashboard
+  Config, block variants, profile picture upload/crop, and sanitized Note
+  Markdown.
 
 ### Fixed
 

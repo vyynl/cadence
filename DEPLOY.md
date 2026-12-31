@@ -13,8 +13,11 @@ docker compose logs secrets # first-admin password, printed once
 ```
 
 Open <http://localhost:4000>, sign in as the admin account, enroll TOTP, and
-remove any `CAD_ADMIN_PASSWORD` you put in `.env`. `GET /health` returns
-`{"status":"ok"}` once the stack is ready.
+remove any `CAD_ADMIN_PASSWORD` you put in `.env`. The first account (or
+earliest existing account on upgrade) is the site admin for **Dashboard
+Config** (`/account/portfolio`); `mix cadence.user --email … --site-admin`
+grants that to another account. `GET /health` returns `{"status":"ok"}` once
+the stack is ready.
 
 The `migrate` and `bootstrap` services run on every `up` and are idempotent, so
 the app never starts against an unmigrated database.
