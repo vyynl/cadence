@@ -187,7 +187,7 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
                   {entry.latest_node.message || "(no message)"}
                 </p>
               </div>
-              <p :if={!entry.latest_node} class="muted text-sm">
+              <p :if={!entry.latest_node} class="spotlight-latest-empty muted text-sm">
                 No sessions pushed yet.
               </p>
 
@@ -229,25 +229,27 @@ defmodule Cadence.ServerWeb.Components.Portfolio do
             </div>
 
             <div class="spotlight-chart-panel">
-              <div class="spotlight-chart-head">
-                <p class="eyebrow">Recent node web</p>
-                <p class="muted text-xs">
-                  {if entry.node_count > length(entry.recent_nodes),
-                    do:
-                      "Latest #{length(entry.recent_nodes)} of #{entry.node_count} nodes",
-                    else:
-                      "#{entry.node_count} #{if entry.node_count == 1, do: "node", else: "nodes"}"}
+              <div class="spotlight-chart-inner">
+                <div class="spotlight-chart-head">
+                  <p class="eyebrow">Recent node web</p>
+                  <p class="muted text-xs">
+                    {if entry.node_count > length(entry.recent_nodes),
+                      do:
+                        "Latest #{length(entry.recent_nodes)} of #{entry.node_count} nodes",
+                      else:
+                        "#{entry.node_count} #{if entry.node_count == 1, do: "node", else: "nodes"}"}
+                  </p>
+                </div>
+                <NodeChart.node_chart
+                  nodes={entry.recent_nodes}
+                  project_slug={entry.project.slug}
+                  project_name={entry.project.name}
+                  variant={:spotlight}
+                />
+                <p class="spotlight-chart-hint muted text-xs">
+                  Hover a node for its session; click to open it.
                 </p>
               </div>
-              <NodeChart.node_chart
-                nodes={entry.recent_nodes}
-                project_slug={entry.project.slug}
-                project_name={entry.project.name}
-                variant={:spotlight}
-              />
-              <p class="spotlight-chart-hint muted text-xs">
-                Hover a node for its session; click to open it.
-              </p>
             </div>
           </div>
         </div>

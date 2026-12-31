@@ -1388,6 +1388,76 @@
     .spotlight-body {
       grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
       align-items: stretch;
+      row-gap: 0.55rem;
+    }
+
+    .spotlight-body .spotlight-copy {
+      display: contents;
+    }
+
+    .spotlight-body .spotlight-title-row {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .spotlight-body .spotlight-slug {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .spotlight-body .spotlight-primer {
+      grid-column: 1;
+      grid-row: 3;
+      margin-top: 0;
+    }
+
+    .spotlight-body .spotlight-latest,
+    .spotlight-body .spotlight-latest-empty {
+      grid-column: 1;
+      grid-row: 4;
+      margin-top: 0;
+    }
+
+    .spotlight-body .spotlight-stats {
+      grid-column: 1;
+      grid-row: 5;
+      margin-top: 0;
+    }
+
+    .spotlight-body .spotlight-actions {
+      grid-column: 1;
+      grid-row: 6;
+      margin-top: 0;
+    }
+
+    .spotlight-body .spotlight-chart-panel {
+      position: relative;
+      grid-column: 2;
+      grid-row: 3 / span 3;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .spotlight-body .spotlight-chart-inner {
+      position: absolute;
+      inset: 0;
+    }
+
+    .spotlight-body:not(:has(.spotlight-primer)) .spotlight-latest,
+    .spotlight-body:not(:has(.spotlight-primer)) .spotlight-latest-empty {
+      grid-row: 3;
+    }
+
+    .spotlight-body:not(:has(.spotlight-primer)) .spotlight-stats {
+      grid-row: 4;
+    }
+
+    .spotlight-body:not(:has(.spotlight-primer)) .spotlight-actions {
+      grid-row: 5;
+    }
+
+    .spotlight-body:not(:has(.spotlight-primer)) .spotlight-chart-panel {
+      grid-row: 1 / span 4;
     }
 
     .spotlight-chart-panel .node-chart {
@@ -1517,15 +1587,18 @@
   }
 
   .spotlight-chart-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
     min-width: 0;
-    height: 100%;
-    padding: 0.9rem 0.95rem 0.75rem;
     border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
     border-radius: var(--radius-box);
     background-color: color-mix(in oklab, var(--color-base-100) 82%, transparent);
+  }
+
+  .spotlight-chart-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    height: 100%;
+    padding: 0.9rem 0.95rem 0.75rem;
   }
 
   .spotlight-chart-head {
