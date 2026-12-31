@@ -13,7 +13,7 @@ defmodule Cadence.ServerWeb.PortfolioStudioLive do
 
   alias Cadence.Server.{Accounts, Portfolio, PortfolioSettings, ProfilePhotos}
   alias Cadence.Server.PortfolioSettings.Block
-  alias Cadence.ServerWeb.Components.{Brand, Core, ProfilePhoto}
+  alias Cadence.ServerWeb.Components.{BlockPreview, Brand, Core, ProfilePhoto}
   alias Cadence.ServerWeb.Components.Portfolio, as: PortfolioView
 
   @form_keys ~w(site_title banner_title banner_subtitle palette custom_accent)
@@ -472,19 +472,30 @@ defmodule Cadence.ServerWeb.PortfolioStudioLive do
                       <p class="muted text-xs">{spec.description}</p>
                     </div>
                     <div class="studio-library-variants">
-                      <button
+                      <div
                         :for={variant <- spec.variants}
-                        type="button"
-                        class="btn btn-outline btn-xs hl"
-                        phx-click="add_block"
-                        phx-value-type={spec.type}
-                        phx-value-variant={variant.id}
-                        disabled={length(@draft.blocks) >= @max_blocks}
-                        title={variant.description}
-                        aria-label={"Add #{spec.label}: #{variant.label}"}
+                        class="studio-variant-option"
                       >
-                        Add {variant.label}
-                      </button>
+                        <button
+                          type="button"
+                          class="btn btn-outline btn-xs hl"
+                          phx-click="add_block"
+                          phx-value-type={spec.type}
+                          phx-value-variant={variant.id}
+                          disabled={length(@draft.blocks) >= @max_blocks}
+                          title={variant.description}
+                          aria-label={"Add #{spec.label}: #{variant.label}"}
+                        >
+                          Add {variant.label}
+                        </button>
+                        <div class="studio-variant-popover" aria-hidden="true">
+                          <BlockPreview.preview
+                            type={spec.type}
+                            variant={variant.id}
+                            label={variant.label}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </article>
                 </div>

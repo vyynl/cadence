@@ -14,7 +14,9 @@ Notable changes to Cadence. The format follows
   (Timeline list, Card grid), and **Note** (Bordered card, Plain text; rendered
   as sanitized Markdown with raw HTML disabled and Lumis code highlighting) — up to
   12 instances with stable generated IDs, per-instance fields, live preview,
-  and backward-compatible JSONB settings.
+  and backward-compatible JSONB settings. Each block-library variation has a
+  CSS-only animated wireframe preview on hover/focus before adding (no external
+  GIFs/assets; motion respects `prefers-reduced-motion`).
 - Profile pictures: upload PNG/JPEG/WebP (magic-byte validated, 2 MB fixed cap,
   stored outside the `users` row) or link an `https://` image from **Account →
   Profile picture** or the Portfolio Studio panel. Avatars are served from

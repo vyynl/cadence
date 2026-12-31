@@ -100,6 +100,13 @@ defmodule Cadence.ServerWeb.PortfolioStudioLiveTest do
     assert html =~ "Add Stat cards"
     assert html =~ "Add Timeline list"
     assert html =~ "Add Bordered card"
+    assert html =~ "studio-variant-popover"
+
+    for preview <-
+          ~w(bio-portrait bio-compact bio-text stats-cards stats-inline activity-list activity-cards note-card note-plain) do
+      assert html =~ ~s(data-mini-preview="#{preview}")
+    end
+
     assert html =~ ~s(data-studio-row-drop="top")
     refute html =~ ~s(phx-click="link_row")
     refute html =~ ~s(phx-click="unlink_block")

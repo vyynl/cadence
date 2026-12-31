@@ -3729,6 +3729,243 @@
     gap: 0.35rem;
   }
 
+  .studio-variant-option {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .studio-variant-popover {
+    position: absolute;
+    bottom: calc(100% + 0.45rem);
+    left: 0;
+    z-index: 40;
+    width: min(11rem, calc(100vw - 2rem));
+    padding: 0.45rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    box-shadow: 0 12px 30px color-mix(in oklab, var(--color-base-content) 16%, transparent);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(0.3rem);
+    transition:
+      opacity var(--motion-fast) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-standard),
+      visibility var(--motion-fast);
+  }
+
+  .studio-variant-option:hover .studio-variant-popover,
+  .studio-variant-option:focus-within .studio-variant-popover {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+  }
+
+  .studio-mini-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .studio-mini-caption {
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .mini-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    min-height: 4.25rem;
+    padding: 0.4rem;
+    overflow: hidden;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-200);
+  }
+
+  .mini-stage::after {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      105deg,
+      transparent 30%,
+      color-mix(in oklab, var(--color-primary) 14%, transparent) 50%,
+      transparent 70%
+    );
+    content: "";
+    pointer-events: none;
+    transform: translateX(-120%);
+  }
+
+  .studio-variant-option:hover .mini-stage::after,
+  .studio-variant-option:focus-within .mini-stage::after {
+    animation: mini-preview-sweep 1.8s ease-in-out infinite;
+  }
+
+  @keyframes mini-preview-sweep {
+    0% {
+      transform: translateX(-120%);
+    }
+    60%,
+    100% {
+      transform: translateX(120%);
+    }
+  }
+
+  .mini-line {
+    display: block;
+    height: 0.28rem;
+    border-radius: 999px;
+    background-color: color-mix(in oklab, var(--color-base-content) 18%, transparent);
+  }
+
+  .mini-line.mini-strong {
+    height: 0.36rem;
+    background-color: color-mix(in oklab, var(--color-base-content) 42%, transparent);
+  }
+
+  .mini-w-full {
+    width: 100%;
+  }
+
+  .mini-w-3q {
+    width: 75%;
+  }
+
+  .mini-w-2q {
+    width: 66%;
+  }
+
+  .mini-w-half {
+    width: 50%;
+  }
+
+  .mini-avatar {
+    display: block;
+    flex: 0 0 auto;
+    width: 1.35rem;
+    height: 1.35rem;
+    border-radius: 999px;
+    background-color: color-mix(in oklab, var(--color-primary) 34%, var(--color-base-300));
+  }
+
+  .mini-avatar-lg {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .mini-bio-portrait {
+    align-items: center;
+    gap: 0.24rem;
+  }
+
+  .mini-bio-compact {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .mini-copy {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0.22rem;
+    min-width: 0;
+  }
+
+  .mini-eyebrow {
+    display: block;
+    width: 1.5rem;
+    height: 0.2rem;
+    border-radius: 999px;
+    background-color: color-mix(in oklab, var(--color-primary) 60%, transparent);
+  }
+
+  .mini-stats-cards {
+    flex-direction: row;
+    gap: 0.25rem;
+  }
+
+  .mini-stat {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 0.22rem;
+    min-width: 0;
+    padding: 0.25rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: 0.35rem;
+    background-color: var(--color-base-100);
+  }
+
+  .mini-stat-value {
+    display: block;
+    width: 55%;
+    height: 0.45rem;
+    border-radius: 0.15rem;
+    background-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
+  }
+
+  .mini-stats-inline {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .mini-pill {
+    display: block;
+    flex: 1 1 0;
+    height: 0.5rem;
+    border-radius: 999px;
+    background-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-base-300));
+  }
+
+  .mini-activity-list {
+    gap: 0.3rem;
+  }
+
+  .mini-row {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .mini-dot {
+    display: block;
+    flex: 0 0 auto;
+    width: 0.35rem;
+    height: 0.35rem;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+
+  .mini-activity-cards {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .mini-card {
+    display: flex;
+    flex: 1 1 calc(50% - 0.25rem);
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    padding: 0.25rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-radius: 0.35rem;
+    background-color: var(--color-base-100);
+  }
+
+  .mini-note-plain {
+    border-color: transparent;
+    background-color: transparent;
+  }
+
   .profile-photo-editor {
     display: flex;
     flex-wrap: wrap;
