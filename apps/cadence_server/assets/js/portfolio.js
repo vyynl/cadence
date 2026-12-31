@@ -532,7 +532,7 @@ export function installStudioBlocks(root, pushEvent) {
     if (moved) {
       moved = false
       const rows = rowsFromDom()
-      if (rows.length > 0) pushEvent("reorder_blocks", {rows})
+      if (rows.length > 0) pushEvent(rows)
     }
     window.setTimeout(() => {
       finishing = false
