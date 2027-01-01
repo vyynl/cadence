@@ -9,6 +9,8 @@ defmodule Cadence.Shared.LLM.CommitMessage do
   `functioning` (spec §3.1).
   """
 
+  alias Cadence.Shared.UTF8
+
   @flag_atoms %{
     "functioning" => :functioning,
     "in-progress" => :"in-progress",
@@ -16,6 +18,7 @@ defmodule Cadence.Shared.LLM.CommitMessage do
   }
 
   @default_flag :"in-progress"
+  @truncated_marker "\n... (truncated)"
 
   @doc """
   Builds the full prompt by injecting `diff_text` into the prompt template.
@@ -87,36 +90,57 @@ defmodule Cadence.Shared.LLM.CommitMessage do
   Renders a list of `GitStore.diff_trees/3` change maps into prompt text:
   a `A`/`M`/`D` path list, with new content inlined for added/modified files.
 
-  File contents larger than `max_bytes` are truncated (and marked) to bound
-  prompt/token cost.
+  When `max_bytes` is an integer, the **total** rendered diff is capped to at
+  most that many bytes (valid UTF-8, with a trailing truncation marker when
+  cut), and each individual file content is bounded by the same budget before
+  the total cap. Non-UTF-8 or NUL-containing content and non-UTF-8 paths are
+  replaced with placeholders so the prompt is always encodable as JSON.
   """
   @spec diff_to_text([map()], non_neg_integer() | nil) :: String.t()
-  def diff_to_text(changes, max_bytes \\ nil) do
+  def diff_to_text(changes, max_bytes \\ nil)
+
+  def diff_to_text(changes, max_bytes)
+      when is_list(changes) and is_integer(max_bytes) and max_bytes >= 0 do
+    text =
+      changes
+      |> Enum.map(&render_change(&1, max_bytes))
+      |> Enum.join("\n\n")
+
+    truncate_with_marker(text, max_bytes)
+  end
+
+  def diff_to_text(changes, _max_bytes) when is_list(changes) do
     changes
-    |> Enum.map(&render_change(&1, max_bytes))
+    |> Enum.map(&render_change(&1, nil))
     |> Enum.join("\n\n")
   end
 
   defp render_change(%{path: path, status: :added, new_content: content}, max_bytes) do
-    ["A #{path}", render_content(content, max_bytes)] |> Enum.join("\n")
+    ["A #{render_path(path)}", render_content(content, max_bytes)] |> Enum.join("\n")
   end
 
   defp render_change(%{path: path, status: :modified, new_content: content}, max_bytes) do
-    ["M #{path}", render_content(content, max_bytes)] |> Enum.join("\n")
+    ["M #{render_path(path)}", render_content(content, max_bytes)] |> Enum.join("\n")
   end
 
   defp render_change(%{path: path, status: :deleted}, _max_bytes) do
-    "D #{path}"
+    "D #{render_path(path)}"
   end
+
+  defp render_path(path) when is_binary(path) do
+    if String.valid?(path), do: path, else: "(binary path, #{byte_size(path)} bytes)"
+  end
+
+  defp render_path(path), do: inspect(path)
 
   # The prompt is JSON-encoded for the LLM API, so raw non-UTF-8 bytes (a PNG,
   # a compiled artifact, ...) would crash the request encoder. NUL bytes are
   # also treated as binary even when the bytes happen to be valid UTF-8.
   defp render_content(content, max_bytes) when is_binary(content) do
-    if String.valid?(content) and :binary.match(content, <<0>>) == :nomatch do
-      truncate(content, max_bytes)
-    else
+    if UTF8.binary?(content) do
       "(binary file, #{byte_size(content)} bytes)"
+    else
+      truncate(content, max_bytes)
     end
   end
 
@@ -124,7 +148,7 @@ defmodule Cadence.Shared.LLM.CommitMessage do
 
   defp truncate(content, max_bytes) when is_binary(content) and is_integer(max_bytes) do
     if byte_size(content) > max_bytes do
-      valid_utf8_prefix(content, max_bytes) <> "\n... (truncated)"
+      UTF8.truncate(content, max_bytes) <> @truncated_marker
     else
       content
     end
@@ -132,19 +156,15 @@ defmodule Cadence.Shared.LLM.CommitMessage do
 
   defp truncate(content, _max_bytes), do: content
 
-  # `content` is valid UTF-8; a byte cut can leave an incomplete trailing
-  # codepoint, so drop trailing bytes until the prefix is valid again.
-  defp valid_utf8_prefix(content, max_bytes) do
-    content
-    |> binary_part(0, max_bytes)
-    |> trim_incomplete_utf8()
-  end
+  defp truncate_with_marker(content, max_bytes) when byte_size(content) <= max_bytes, do: content
 
-  defp trim_incomplete_utf8(binary) do
-    if byte_size(binary) == 0 or String.valid?(binary) do
-      binary
+  defp truncate_with_marker(content, max_bytes) do
+    marker = @truncated_marker
+
+    if byte_size(marker) >= max_bytes do
+      UTF8.truncate(marker, max_bytes)
     else
-      trim_incomplete_utf8(binary_part(binary, 0, byte_size(binary) - 1))
+      UTF8.truncate(content, max_bytes - byte_size(marker)) <> marker
     end
   end
 

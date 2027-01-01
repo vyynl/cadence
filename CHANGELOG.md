@@ -155,6 +155,10 @@ Notable changes to Cadence. The format follows
   sync after a server/proxy fix. `CAD_IGNORE` entries now also accept basename
   globs (`*`, `?`), so generated files such as `*.db*`/`erl_crash.dump` can be
   excluded from snapshots.
+- Commit-message diffs are now capped to `CAD_LLM_DIFF_MAX_BYTES` in total
+  (previously the cap applied per file, allowing multi-megabyte prompts on large
+  commits), and non-UTF-8 file paths/content are replaced so the prompt is
+  always valid JSON/UTF-8.
 - The Portfolio Studio live preview now sticks below the full multi-row site
   header (measured dynamically) and scrolls within the viewport instead of
   clipping its preview chrome underneath the header.

@@ -88,13 +88,56 @@ defmodule Cadence.Shared.LLM.CommitMessageTest do
       refute text =~ "gone"
     end
 
-    test "truncates oversized contents" do
-      changes = [%{path: "a.ex", status: :added, old_content: nil, new_content: "abcdefgh"}]
+    test "truncates oversized contents to the total byte budget" do
+      changes = [
+        %{
+          path: "a.ex",
+          status: :added,
+          old_content: nil,
+          new_content: String.duplicate("abcdefgh", 10)
+        }
+      ]
 
-      text = CommitMessage.diff_to_text(changes, 4)
+      text = CommitMessage.diff_to_text(changes, 500)
 
-      assert text =~ "abcd"
+      assert text =~ "A a.ex\n"
+      assert text =~ "abcdefgh"
+      refute text =~ "truncated"
+
+      capped = CommitMessage.diff_to_text(changes, 40)
+      assert byte_size(capped) <= 40
+      assert capped =~ "truncated"
+      assert String.valid?(capped)
+    end
+
+    test "caps the total multi-file diff across many files" do
+      changes =
+        for index <- 1..20 do
+          %{
+            path: "file#{index}.txt",
+            status: :added,
+            old_content: nil,
+            new_content: String.duplicate("x", 1_000)
+          }
+        end
+
+      text = CommitMessage.diff_to_text(changes, 512)
+
+      assert byte_size(text) <= 512
       assert text =~ "truncated"
+      assert String.valid?(text)
+    end
+
+    test "marks binary paths and keeps the prompt JSON-encodable" do
+      changes = [
+        %{path: <<0xFF, 0xFE>>, status: :added, old_content: nil, new_content: "x"}
+      ]
+
+      text = CommitMessage.diff_to_text(changes)
+
+      assert text =~ "(binary path, 2 bytes)"
+      assert String.valid?(text)
+      assert is_binary(Jason.encode!(CommitMessage.build_prompt(text)))
     end
 
     test "marks binary files instead of inlining non-UTF-8 bytes" do
@@ -114,13 +157,15 @@ defmodule Cadence.Shared.LLM.CommitMessageTest do
     end
 
     test "truncation keeps multibyte UTF-8 valid" do
-      content = String.duplicate("é", 4)
+      content = String.duplicate("é", 100)
       changes = [%{path: "a.txt", status: :added, old_content: nil, new_content: content}]
 
-      text = CommitMessage.diff_to_text(changes, 5)
+      text = CommitMessage.diff_to_text(changes, 32)
 
       assert String.valid?(text)
-      assert text =~ String.duplicate("é", 2) <> "\n... (truncated)"
+      assert byte_size(text) <= 32
+      assert text =~ "truncated"
+      assert String.ends_with?(text, "(truncated)")
     end
   end
 end
