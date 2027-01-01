@@ -150,6 +150,27 @@ defmodule Cadence.Server.Release do
     do_create_user(email, nil, password)
   end
 
+  @doc """
+  Re-evaluates open critical push-scan incidents with the current scanner and
+  project ignore patterns, auto-resolving incidents whose snapshot now scans
+  clean.
+
+      bin/cadence eval 'Cadence.Server.Release.recheck_incidents()'
+  """
+  @spec recheck_incidents() :: :ok
+  def recheck_incidents do
+    with_repo(fn ->
+      summary = Cadence.Server.NodeScans.recheck_open_incidents()
+
+      IO.puts(
+        "Rechecked #{summary.checked} push-scan incident(s): " <>
+          "resolved #{summary.resolved}, kept #{summary.kept}."
+      )
+    end)
+
+    :ok
+  end
+
   defp do_create_user(email, name, password) do
     with_repo(fn ->
       case Cadence.Server.Accounts.LocalAuth.create_user(%{

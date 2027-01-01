@@ -340,7 +340,7 @@ defmodule Cadence.Server.MeldsTest do
           %{"config.txt" => "token=two"}
         )
 
-      secret = "ghp_" <> String.duplicate("A", 20)
+      secret = Cadence.ServerFixtures.github_token()
       TestMeldLLM.script([{:ok, respond_modify("config.txt", "token=#{secret}")}])
 
       assert {:ok, proposal} =

@@ -10,7 +10,9 @@ defmodule Cadence.Server.PublicContent do
   @patterns [
     %{
       name: :private_key,
-      regex: ~r/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----/s
+      # Real PEM/OpenSSH private keys have large base64 bodies; short test
+      # fixtures like `c2VjcmV0` are not treated as key material.
+      regex: ~r/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{64,}?-----END [A-Z ]*PRIVATE KEY-----/
     },
     %{name: :aws_access_key, regex: ~r/\bAKIA[0-9A-Z]{16}\b/},
     %{name: :github_token, regex: ~r/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/},
@@ -27,13 +29,17 @@ defmodule Cadence.Server.PublicContent do
     },
     %{
       name: :generic_assignment,
+      # Only literal, mixed letter+digit values match; code references such as
+      # `api_key: System.get_env(...)` or `token: proposal.token` are not
+      # secrets. Unquoted values also reject a trailing field access/call.
       regex:
-        ~r/\b(?:api[_-]?key|secret|token|password|passwd|pwd|client[_-]?secret)\b\s*[:=]\s*["']?[A-Za-z0-9_\-\.\/\+=]{12,}["']?/i
+        ~r/\b(?:api[_-]?key|secret|token|password|passwd|pwd|client[_-]?secret)\b[ \t]*[:=][ \t]*(?:"(?=[^"\n]*[A-Za-z])(?=[^"\n]*[0-9])[A-Za-z0-9_\-\.\/+=\t ]{16,}"|'(?=[^'\n]*[A-Za-z])(?=[^'\n]*[0-9])[A-Za-z0-9_\-\.\/+=\t ]{16,}'|(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*[0-9])[A-Za-z0-9_\-]{16,}(?![A-Za-z0-9_\-.\/(]))/i
     }
   ]
 
   @sensitive_basename_patterns [
     ~r/^\.env($|\.)/i,
+    ~r/\.env$/i,
     ~r/\.(pem|key|p12|pfx|jks|keystore)$/i,
     ~r/^id_(rsa|dsa|ecdsa|ed25519)/i,
     ~r/\.ppk$/i,
@@ -41,12 +47,23 @@ defmodule Cadence.Server.PublicContent do
     ~r/^\.pypirc$/i,
     ~r/^\.netrc$/i,
     ~r/^\.git-credentials$/i,
-    ~r/^credentials/i,
-    ~r/^secrets?\./i,
     ~r/\.secrets?$/i
   ]
 
+  @secret_named_file_pattern ~r/^(?:secrets?|credentials)(?:$|\.)/i
+
+  # A file named `secrets.ex` or `credentials.lua` is ordinary source code; a
+  # file named `secrets.yml` / `.env` is still treated as secret-bearing.
+  @code_extensions ~w(
+    .bash .c .cc .cpp .cs .css .eex .ex .exs .fish .go .h .heex .hpp .html
+    .java .js .jsx .kt .leex .lua .md .markdown .mdown .mdx .mkd .mjs .nix
+    .php .py .rb .rs .scss .sh .sql .ts .tsx .zsh
+  )
+
   @example_patterns [~r/\.(example|sample|template)$/i]
+  @placeholder_markers ~w(example placeholder dummy redacted changeme)
+
+  @generic_placeholder_regex ~r/(?:^|[^a-z0-9])(?:password|passwd|secret|token|test|valid|example|sample|demo|dummy|fake|placeholder|redacted|changeme)(?:$|[^a-z0-9]|\d)|correct-horse|change-me/i
 
   @doc """
   Redact high-confidence secret patterns from `text`.
@@ -60,8 +77,15 @@ defmodule Cadence.Server.PublicContent do
     if String.valid?(text) do
       {redacted, findings} =
         Enum.reduce(@patterns, {text, []}, fn %{name: name, regex: regex}, {acc, findings} ->
-          if Regex.match?(regex, acc) do
-            {Regex.replace(regex, acc, fn _match -> "[REDACTED]" end), [name | findings]}
+          matches = Regex.scan(regex, acc)
+
+          if Enum.any?(matches, fn [match | _rest] -> not placeholder_secret?(name, match) end) do
+            replaced =
+              Regex.replace(regex, acc, fn match ->
+                if placeholder_secret?(name, match), do: match, else: "[REDACTED]"
+              end)
+
+            {replaced, [name | findings]}
           else
             {acc, findings}
           end
@@ -86,11 +110,13 @@ defmodule Cadence.Server.PublicContent do
   @spec findings(String.t()) :: [atom()]
   def findings(text) when is_binary(text), do: text |> redact() |> elem(1)
 
-  @doc "Return whether a path is a sensitive filename by basename."
+  @doc "Return whether a path is a sensitive filename by basename (`.env`, `*.env`, keys, credentials config)."
   @spec sensitive_path?(String.t()) :: boolean()
   def sensitive_path?(path) when is_binary(path) do
     basename = Path.basename(path)
-    Enum.any?(@sensitive_basename_patterns, &Regex.match?(&1, basename))
+
+    Enum.any?(@sensitive_basename_patterns, &Regex.match?(&1, basename)) or
+      secret_named_file?(basename)
   end
 
   @doc """
@@ -137,4 +163,73 @@ defmodule Cadence.Server.PublicContent do
       (sensitive_path?(path) and not allowed_sensitive_path?(path)) or sensitive?(content)
     end)
   end
+
+  defp secret_named_file?(basename) do
+    if Regex.match?(@secret_named_file_pattern, basename) do
+      ext = basename |> Path.extname() |> String.downcase()
+      ext not in @code_extensions
+    else
+      false
+    end
+  end
+
+  defp placeholder_secret?(:private_key, value) do
+    down = String.downcase(value)
+    Enum.any?(~w(example placeholder redacted dummy), &String.contains?(down, &1))
+  end
+
+  defp placeholder_secret?(:generic_assignment, value) do
+    case Regex.run(~r/^[^:=]+[:=][ \t]*(.+)$/s, value) do
+      [_, rhs] ->
+        rhs = rhs |> String.trim() |> String.trim("\"") |> String.trim("'")
+        down = String.downcase(rhs)
+
+        String.length(rhs) < 16 or
+          Regex.match?(@generic_placeholder_regex, down) or
+          Regex.match?(~r/(.)\1{5,}/, rhs) or
+          sequential_run?(down)
+
+      _other ->
+        false
+    end
+  end
+
+  defp placeholder_secret?(_name, value) when is_binary(value) do
+    down = String.downcase(value)
+
+    Enum.any?(@placeholder_markers, &String.contains?(down, &1)) or
+      String.starts_with?(down, "ghp_demo") or
+      Regex.match?(~r/(.)\1{5,}/, value) or
+      sequential_run?(down)
+  end
+
+  # Test fixtures and docs often use alphabet/number runs in token-shaped
+  # strings. A run of eight or more consecutive +1/-1 alphanumeric characters
+  # is not realistic key material.
+  defp sequential_run?(value) do
+    {max_run, _run, _prev} =
+      value
+      |> String.downcase()
+      |> String.to_charlist()
+      |> Enum.reduce({1, 1, nil}, fn ch, {max_run, run, prev} ->
+        cond do
+          not alphanumeric?(ch) ->
+            {max_run, 1, nil}
+
+          is_nil(prev) ->
+            {max_run, 1, ch}
+
+          ch == prev + 1 or ch == prev - 1 ->
+            next_run = run + 1
+            {max(max_run, next_run), next_run, ch}
+
+          true ->
+            {max_run, 1, ch}
+        end
+      end)
+
+    max_run >= 8
+  end
+
+  defp alphanumeric?(ch), do: ch in ?a..?z or ch in ?0..?9
 end

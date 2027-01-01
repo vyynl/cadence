@@ -210,7 +210,7 @@ defmodule Cadence.ServerWeb.RunLiveTest do
           %{
             "Dockerfile" => @dockerfile,
             "actions/manifest.json" => @manifest,
-            ".env" => "TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+            ".env" => "TOKEN=#{Cadence.ServerFixtures.github_token()}\n"
           },
           %{message: "quarantined action node"}
         )

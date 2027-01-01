@@ -6,6 +6,8 @@ defmodule Cadence.Server.ProposalViewTest do
   alias Cadence.Server.{Incidents, Portfolio, ProposalCache, ProposalView, Repo}
   alias Cadence.Shared.Project
 
+  @token Cadence.ServerFixtures.github_token()
+
   setup do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: false)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
@@ -89,7 +91,7 @@ defmodule Cadence.Server.ProposalViewTest do
 
       result =
         snapshot_tree(project, %{
-          "config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+          "config.txt" => "token: #{@token}\n"
         })
 
       proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
@@ -109,7 +111,7 @@ defmodule Cadence.Server.ProposalViewTest do
       result =
         snapshot_tree(project, %{
           "notes.txt" => "two\n",
-          "old.db" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+          "old.db" => "token: #{@token}\n"
         })
 
       proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
@@ -230,7 +232,7 @@ defmodule Cadence.Server.ProposalViewTest do
       result =
         snapshot_tree(project, %{
           "notes.txt" => "one",
-          ".env" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+          ".env" => "token: #{@token}\n"
         })
 
       proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)

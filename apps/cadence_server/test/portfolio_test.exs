@@ -45,7 +45,7 @@ defmodule Cadence.Server.PortfolioTest do
     test "returns up to eight recent public nodes newest first with messages redacted" do
       project = insert_project_with_created_at("active", ~U[2026-10-20 00:00:00Z])
 
-      secret = "ghp_123456789012345678901234567890123456"
+      secret = Cadence.ServerFixtures.github_token()
 
       for index <- 1..10 do
         insert_node(project, %{
@@ -714,10 +714,12 @@ defmodule Cadence.Server.PortfolioTest do
           "large.txt" => String.duplicate("x", 5000)
         })
 
+      token = Cadence.ServerFixtures.github_token()
+
       secret =
         insert_node_with_files(project, %{message: "secret"}, %{
-          "README.md" => "# Secret\n\ntoken: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
-          "config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+          "README.md" => "# Secret\n\ntoken: #{token}\n",
+          "config.txt" => "token: #{token}\n"
         })
 
       env =

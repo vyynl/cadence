@@ -10,6 +10,14 @@ defmodule Cadence.ServerFixtures do
   alias Cadence.Server.Proposal
   alias Cadence.Shared.{GitStore, Membership, Node, Project}
 
+  @doc """
+  A realistic-looking fake GitHub token for scanner tests.
+
+  The literal is assembled at runtime so repository snapshots of this test
+  suite never contain a contiguous token-shaped string themselves.
+  """
+  def github_token, do: "ghp_" <> "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+
   @doc "Insert a project owned by `owner_id`."
   def project(owner_id, attrs \\ %{}) do
     defaults = %{

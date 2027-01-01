@@ -3,6 +3,15 @@ defmodule Cadence.Server.PublicContentTest do
 
   alias Cadence.Server.PublicContent
 
+  @github_token "ghp_" <> "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+  @aws_key "AKIA" <> "Z3XQ7K9M2P4R8T6V"
+  @anthropic_key "sk-ant-api03-" <> "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+  @password "V6yH2kP9" <> "mQ4xR7tB"
+  @demo_password "myDemoPassw0rd" <> "X9"
+
+  @private_key_body "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gtcnNh\n" <>
+                      "AAAA8T2fQ9mZ4kL7vN1xR6pW3sY8hJ0cD5bG2uK9oP4qM7rT1vX6yB3nF8wC0dE5gH2jL9"
+
   describe "redact/1" do
     test "leaves ordinary commit messages unchanged" do
       assert PublicContent.redact("fix token parsing in the auth flow") ==
@@ -10,7 +19,7 @@ defmodule Cadence.Server.PublicContentTest do
     end
 
     test "redacts provider tokens and reports findings" do
-      text = "export GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+      text = "export GITHUB_TOKEN=#{@github_token}"
 
       assert {redacted, findings} = PublicContent.redact(text)
       assert redacted =~ "[REDACTED]"
@@ -19,7 +28,7 @@ defmodule Cadence.Server.PublicContentTest do
     end
 
     test "redacts AWS access key IDs" do
-      {redacted, findings} = PublicContent.redact("key AKIAIOSFODNN7EXAMPLE")
+      {redacted, findings} = PublicContent.redact("key #{@aws_key}")
 
       assert redacted =~ "[REDACTED]"
       assert :aws_access_key in findings
@@ -29,7 +38,7 @@ defmodule Cadence.Server.PublicContentTest do
       text = """
       before
       -----BEGIN OPENSSH PRIVATE KEY-----
-      c2VjcmV0
+      #{@private_key_body}
       -----END OPENSSH PRIVATE KEY-----
       after
       """
@@ -37,15 +46,47 @@ defmodule Cadence.Server.PublicContentTest do
       {redacted, findings} = PublicContent.redact(text)
 
       assert redacted =~ "[REDACTED]"
-      refute redacted =~ "c2VjcmV0"
+      refute redacted =~ @private_key_body
       assert :private_key in findings
     end
 
     test "redacts generic assignments" do
-      {redacted, findings} = PublicContent.redact(~s(password = "correct-horse-battery"))
+      for text <- [
+            ~s(password = "#{@password}"),
+            ~s(password = "#{@demo_password}")
+          ] do
+        assert {redacted, findings} = PublicContent.redact(text)
+        assert redacted =~ "[REDACTED]"
+        assert :generic_assignment in findings
+      end
+    end
 
-      assert redacted =~ "[REDACTED]"
-      assert :generic_assignment in findings
+    test "ignores obvious placeholder fixture tokens" do
+      for text <- [
+            "export GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            "GITHUB_TOKEN=ghp_demo000000000000000000000000000000",
+            "key AKIAIOSFODNN7EXAMPLE",
+            ~s(password = "correct-horse-battery"),
+            ~s(password: "valid_password_123"),
+            ~s(password: "password123456"),
+            ~s(api_key = "sk_live_abc123"),
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nc2VjcmV0\n-----END OPENSSH PRIVATE KEY-----"
+          ] do
+        assert {redacted, findings} = PublicContent.redact(text)
+        assert redacted == text
+        assert findings == []
+      end
+    end
+
+    test "ignores code references that look like generic assignments" do
+      for text <- [
+            ~s|client_secret: System.get_env("CAD_OAUTH_CLIENT_SECRET")|,
+            ~s|api_key: System.get_env("CAD_LLM_API_KEY")|,
+            "secret: TOTP.format_secret(secret)",
+            "token: proposal.token"
+          ] do
+        assert PublicContent.redact(text) == {text, []}
+      end
     end
   end
 
@@ -55,14 +96,14 @@ defmodule Cadence.Server.PublicContentTest do
     end
 
     test "returns the redacted string" do
-      assert PublicContent.redact_message("token: ghp_abcdefghijklmnopqrstuvwxyz0123456789") ==
+      assert PublicContent.redact_message("token: #{@github_token}") ==
                "token: [REDACTED]"
     end
   end
 
   describe "sensitive?/1" do
     test "detects a secret" do
-      assert PublicContent.sensitive?("sk-ant-abcdefghijklmnopqrstuvwxyz")
+      assert PublicContent.sensitive?(@anthropic_key)
     end
 
     test "does not flag an ordinary message" do
@@ -72,9 +113,25 @@ defmodule Cadence.Server.PublicContentTest do
 
   describe "path filtering" do
     test "flags sensitive basenames" do
-      for path <- [".env", ".env.local", "config/prod.pem", "id_rsa", "secrets.yml"] do
+      for path <- [
+            ".env",
+            ".env.local",
+            "llm.env",
+            "config/secrets.env",
+            "config/prod.pem",
+            "id_rsa",
+            "secrets.yml"
+          ] do
         assert PublicContent.sensitive_path?(path), "expected #{path} to be sensitive"
       end
+    end
+
+    test "does not treat source or documentation files named secrets/credentials as sensitive" do
+      refute PublicContent.sensitive_path?("apps/cadence_server/lib/cadence/server/secrets.ex")
+      refute PublicContent.sensitive_path?("lib/credentials.lua")
+      refute PublicContent.sensitive_path?("docs/secrets.md")
+      assert PublicContent.sensitive_path?("config/secrets.yml")
+      assert PublicContent.sensitive_path?("config/credentials.json")
     end
 
     test "allows example/template names but still flags the path" do
@@ -112,7 +169,7 @@ defmodule Cadence.Server.PublicContentTest do
 
     test "quarantines a secret in ordinary text" do
       assert PublicContent.quarantine?([
-               %{path: "README.md", content: "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789"}
+               %{path: "README.md", content: "token: #{@github_token}"}
              ])
     end
 

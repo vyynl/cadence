@@ -6,6 +6,8 @@ defmodule Cadence.ServerWeb.ProposalPageTest do
   alias Cadence.Server.{Incidents, Proposals}
   alias Cadence.Server.Accounts.User
 
+  @token Cadence.ServerFixtures.github_token()
+
   setup do
     owner = Ecto.UUID.generate()
     project = project(owner, %{name: "Demo Project", slug: "demo-proposal"})
@@ -124,7 +126,7 @@ defmodule Cadence.ServerWeb.ProposalPageTest do
     result =
       snapshot_tree(
         project,
-        %{"config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"},
+        %{"config.txt" => "token: #{@token}\n"},
         "result"
       )
 

@@ -8,6 +8,8 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
   alias Cadence.Server.Accounts.User
   alias Cadence.Shared.{GitStore, Membership, Node, Project}
 
+  @token Cadence.ServerFixtures.github_token()
+
   setup do
     project = insert_project("demo")
 
@@ -50,12 +52,12 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
         project,
         %{
           parents: [root.id],
-          message: "deploy with token: ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+          message: "deploy with token: #{@token}",
           flags: [:"in-progress"]
         },
         %{
           "README.md" => "# Secret\n",
-          "config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+          "config.txt" => "token: #{@token}\n"
         }
       )
 
@@ -370,7 +372,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
           %{message: "secret action node", flags: [:functioning]},
           %{
             "actions/manifest.json" => actions_manifest(),
-            "config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+            "config.txt" => "token: #{@token}\n"
           }
         )
 
@@ -518,7 +520,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
           %{message: "secret action node", flags: [:functioning]},
           %{
             "actions/manifest.json" => actions_manifest(),
-            "config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+            "config.txt" => "token: #{@token}\n"
           }
         )
 
@@ -559,7 +561,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
     assert html =~ "Snapshot hidden for review"
     assert html =~ ~s(class="quarantine-notice callout callout-protected")
     refute html =~ "config.txt"
-    refute html =~ "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    refute html =~ @token
   end
 
   test "quarantines a sensitive filename", %{conn: conn} do
@@ -632,7 +634,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
 
       secret =
         insert_node(project, %{message: "secret node"}, %{
-          "config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+          "config.txt" => "token: #{@token}\n"
         })
 
       incident = open_secret_incident(project, secret)
@@ -714,7 +716,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
 
       secret =
         insert_node(project, %{message: "secret node"}, %{
-          "config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+          "config.txt" => "token: #{@token}\n"
         })
 
       incident = open_secret_incident(project, secret)
@@ -885,7 +887,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
           %{message: "secret node", flags: [:"in-progress"]},
           %{
             "README.md" => "# Secret\n",
-            "config.txt" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+            "config.txt" => "token: #{@token}\n"
           }
         )
 
@@ -1233,15 +1235,15 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
         live(signed_conn(conn, owner), "/p/auth-demo/n/#{secret.id}/blob/config.txt")
 
       assert html =~ "Snapshot hidden for review"
-      refute html =~ "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+      refute html =~ @token
 
       html = render_click(view, "toggle_raw", %{})
       assert html =~ "Raw view — unfiltered content."
-      assert html =~ "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+      assert html =~ @token
 
       html = render_click(view, "toggle_raw", %{})
       assert html =~ "Snapshot hidden for review"
-      refute html =~ "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+      refute html =~ @token
     end
 
     test "raw view resets when the selected node changes", %{
@@ -1271,7 +1273,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
 
       html = render_click(view, "toggle_raw", %{})
 
-      refute html =~ "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+      refute html =~ @token
       assert html =~ "Only project owners and trusted members can view raw content."
     end
   end
@@ -1348,7 +1350,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
 
       old =
         insert_bare_node(project, %{
-          message: "old deploy token: ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+          message: "old deploy token: #{@token}",
           created_at: ~U[2026-10-20 00:00:00Z]
         })
 
@@ -1359,7 +1361,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
 
       assert has_element?(view, "div#node-pane-#{old.id}-node-[phx-update=replace]")
       assert html =~ "[REDACTED]"
-      refute html =~ "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+      refute html =~ @token
       assert html =~ "Showing the newest 2 of 3 commits."
     end
 
@@ -1550,7 +1552,7 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
   test "redacts secrets from commit messages", %{conn: conn} do
     {:ok, _view, html} = live(conn, "/p/demo")
 
-    refute html =~ "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    refute html =~ @token
     assert html =~ "[REDACTED]"
   end
 

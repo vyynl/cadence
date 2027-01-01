@@ -139,6 +139,45 @@ defmodule Cadence.Server.Incidents do
     end
   end
 
+  @doc """
+  Resolves an open incident without a deciding actor after an automated
+  re-check (for example when stricter scanner false positives are corrected).
+
+  `resolved_by` stays `nil` to distinguish automatic resolution from an
+  owner/approver decision. Re-resolving a resolved incident is idempotent and
+  silent; only a genuine open→resolved transition broadcasts.
+  """
+  @spec resolve_automatically(Incident.t()) :: {:ok, Incident.t()} | {:error, term()}
+  def resolve_automatically(%Incident{id: id, project_id: project_id}) do
+    case Repo.transaction(fn ->
+           incident =
+             Repo.one(
+               from(i in Incident,
+                 where: i.id == ^id and i.project_id == ^project_id,
+                 lock: "FOR UPDATE"
+               )
+             ) || Repo.rollback(:not_found)
+
+           case incident.status do
+             :resolved ->
+               {incident, false}
+
+             :open ->
+               {automatic_resolve(incident), true}
+           end
+         end) do
+      {:ok, {%Incident{} = resolved, true}} ->
+        broadcast(resolved)
+        {:ok, resolved}
+
+      {:ok, {%Incident{} = resolved, false}} ->
+        {:ok, resolved}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   defp fetch_incident(project_id, incident_id) do
     case Repo.get_by(Incident, id: incident_id, project_id: project_id) do
       nil -> {:error, :not_found}
@@ -157,11 +196,17 @@ defmodule Cadence.Server.Incidents do
   end
 
   defp mark_resolved(incident, actor) do
+    update_resolved(incident, actor.id)
+  end
+
+  defp automatic_resolve(incident), do: update_resolved(incident, nil)
+
+  defp update_resolved(incident, resolved_by) do
     incident
     |> Ecto.Changeset.change(
       status: :resolved,
       resolved_at: DateTime.utc_now(),
-      resolved_by: actor.id
+      resolved_by: resolved_by
     )
     |> Repo.update()
     |> case do

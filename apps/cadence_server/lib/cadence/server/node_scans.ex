@@ -15,7 +15,9 @@ defmodule Cadence.Server.NodeScans do
   function returns `:ok`, even when the incident insert itself fails.
   """
 
-  alias Cadence.Server.{Incidents, Portfolio, ProjectGit, PublicContent}
+  import Ecto.Query
+
+  alias Cadence.Server.{Incident, Incidents, Portfolio, ProjectGit, PublicContent, Repo}
   alias Cadence.Shared.{GitStore, Node}
 
   @doc """
@@ -40,6 +42,72 @@ defmodule Cadence.Server.NodeScans do
   @spec scan_node(Ecto.UUID.t(), Node.t()) :: :ok
   def scan_node(project_id, %Node{} = node) do
     do_scan_node(project_id, node, scan_ignore_patterns(project_id))
+  end
+
+  @doc """
+  Re-checks open critical push-scan incidents against the current scanner rules
+  and project ignore patterns.
+
+  An incident is automatically resolved when its snapshot now scans clean (for
+  example, after placeholder/source-path false positives were corrected or the
+  offending path was added to the project's ignore patterns). Real findings and
+  unverifiable snapshots stay open.
+  """
+  @spec recheck_open_incidents() :: %{
+          checked: non_neg_integer(),
+          resolved: non_neg_integer(),
+          kept: non_neg_integer()
+        }
+  def recheck_open_incidents do
+    Incident
+    |> where(
+      [i],
+      i.status == :open and i.severity == :critical and not is_nil(i.node_id) and
+        i.kind in [:secret_detected, :scan_incomplete]
+    )
+    |> order_by([i], asc: i.id)
+    |> Repo.all()
+    |> Enum.filter(&push_scan_incident?/1)
+    |> Enum.reduce(%{checked: 0, resolved: 0, kept: 0}, fn incident, acc ->
+      acc = %{acc | checked: acc.checked + 1}
+
+      if fresh_scan_clean?(incident) do
+        case Incidents.resolve_automatically(incident) do
+          {:ok, _resolved} -> %{acc | resolved: acc.resolved + 1}
+          {:error, _reason} -> %{acc | kept: acc.kept + 1}
+        end
+      else
+        %{acc | kept: acc.kept + 1}
+      end
+    end)
+  end
+
+  defp push_scan_incident?(%Incident{details: %{"stage" => "push_scan"}}), do: true
+  defp push_scan_incident?(_incident), do: false
+
+  defp fresh_scan_clean?(%Incident{project_id: project_id, node_id: node_id}) do
+    with {:ok, project} <- Portfolio.get_project(project_id),
+         %Node{} = node <- Repo.get_by(Node, id: node_id, project_id: project_id) do
+      %{max_files: max_files, max_bytes: max_bytes} = Portfolio.scan_limits()
+
+      result =
+        try do
+          GitStore.walk_blobs(ProjectGit.open(project_id), node.git_commit_sha,
+            max_files: max_files,
+            max_bytes: max_bytes,
+            ignore: project.ignore_patterns
+          )
+        rescue
+          _error -> {:error, :scan_failed}
+        end
+
+      case result do
+        {:ok, blobs} -> not PublicContent.quarantine?(blobs)
+        {:error, _reason} -> false
+      end
+    else
+      _other -> false
+    end
   end
 
   defp do_scan_node(project_id, %Node{} = node, ignore_patterns) do

@@ -11,7 +11,7 @@ defmodule Cadence.ServerWeb.SyncNodesTest do
   alias Cadence.Shared.{GitStore, Membership, Node, Project}
 
   @author %{name: "Sync Test", email: "sync@example.com"}
-  @secret "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+  @secret Cadence.ServerFixtures.github_token()
 
   setup do
     user = seed_user("owner")

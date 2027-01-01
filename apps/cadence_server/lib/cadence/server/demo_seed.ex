@@ -48,6 +48,11 @@ defmodule Cadence.Server.DemoSeed do
 
   @password "cadence-demo"
 
+  # Deliberately fake credentials for the quarantine demo. Assembled at runtime
+  # so this source file does not itself trip the scanner in Cadence snapshots.
+  @demo_aws_access_key_id "AKIA" <> "Z3XQ7K9M2P4R8T6V"
+  @demo_github_token "ghp_" <> "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+
   # Fixed 20-byte TOTP secret for every demo account (base32). It is public by
   # design: the demo is a local walkthrough, and `mix cadence.totp` prints the
   # current code. Production accounts always get a random secret.
@@ -457,7 +462,7 @@ defmodule Cadence.Server.DemoSeed do
       """,
       "config/secrets.env" => """
       # Deliberately fake demo credentials.
-      AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
+      AWS_ACCESS_KEY_ID=#{@demo_aws_access_key_id}
       AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
       """,
       "deploy/README.md" => """
@@ -851,7 +856,7 @@ defmodule Cadence.Server.DemoSeed do
   defp imported_secret_files do
     Map.put(imported_files(), "config.txt", """
     # Deliberately fake demo credentials.
-    GITHUB_TOKEN=ghp_demo000000000000000000000000000000
+    GITHUB_TOKEN=#{@demo_github_token}
     """)
   end
 

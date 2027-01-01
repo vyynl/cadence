@@ -10,6 +10,8 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
   alias Cadence.ServerWeb.ReviewLive.Show
   alias Cadence.Shared.{Membership, Node}
 
+  @token Cadence.ServerFixtures.github_token()
+
   setup do
     owner = seed_user("owner@example.com", "Olive Owner")
     project = project(owner.id, %{name: "Demo Project", slug: "demo"})
@@ -368,7 +370,7 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
     } do
       tainted =
         node_with_snapshot(project, %{"tainted.txt" => "x"}, %{
-          message: "deploy with token: ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+          message: "deploy with token: #{@token}"
         })
 
       proposal =
@@ -377,7 +379,7 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       {:ok, view, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
       html = render_async(view)
 
-      refute html =~ "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+      refute html =~ @token
       assert html =~ "[REDACTED]"
     end
 
@@ -516,7 +518,7 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       leaky =
         snapshot_tree(
           project,
-          %{"leak.txt" => "token = ghp_abcdefghijklmnopqrstuvwxyz0123456789"},
+          %{"leak.txt" => "token = #{@token}"},
           "leaky result"
         )
 

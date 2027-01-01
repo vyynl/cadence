@@ -172,6 +172,18 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- Secret quarantine false positives no longer flood pushed nodes with
+  `secret_detected` incidents: `secrets.ex`/`credentials.lua`/`secrets.md`
+  source and docs files are no longer treated as sensitive paths while
+  `*.env` files (including `llm.env`, `secrets.env`) are hidden, generic
+  assignments require literal mixed letter/digit values and ignore code
+  references such as `System.get_env(...)`/`proposal.token`, and obvious
+  placeholder fixtures (sequential/demo tokens, `AKIA...EXAMPLE`, short test
+  private keys, `password123`/`correct-horse-battery` examples) are ignored.
+  `Cadence.Server.Release.recheck_incidents/0` re-scans open critical push-scan
+  incidents with the current rules and project ignore patterns, automatically
+  resolving incidents whose snapshot now scans clean (`resolved_by = nil`);
+  still-risky snapshots stay open. No schema or environment changes.
 - Background sync requests now default to a 120 s timeout (previously 5 s), so
   initial history imports pushing large batches (up to 32 MiB) no longer time
   out on the client while the server is still uploading/processing them.

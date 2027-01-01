@@ -4,7 +4,7 @@ defmodule Cadence.ServerWeb.HistoryLiveTest do
   import Cadence.ServerFixtures
   import Phoenix.LiveViewTest
 
-  @token "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+  @token Cadence.ServerFixtures.github_token()
 
   describe "paging" do
     setup do

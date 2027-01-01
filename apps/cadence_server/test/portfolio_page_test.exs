@@ -56,7 +56,7 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
   test "saved Portfolio Studio settings drive the public dashboard's branding, palette, layout, and redaction",
        %{conn: conn} do
     project = insert_project("studio", "Studio project", ~U[2026-10-24 00:00:00Z])
-    secret = "ghp_123456789012345678901234567890123456"
+    secret = Cadence.ServerFixtures.github_token()
     insert_node(project, %{message: "leak #{secret}", created_at: ~U[2026-10-26 00:00:00Z]})
 
     assert {:ok, _settings} =
@@ -135,7 +135,7 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
   test "renders saved Bio, stats, activity, and note blocks with profile photo, redaction, and escaping",
        %{conn: conn} do
     project = insert_project("blocks", "Blocks project", ~U[2026-10-24 00:00:00Z])
-    secret = "ghp_123456789012345678901234567890123456"
+    secret = Cadence.ServerFixtures.github_token()
 
     insert_node(project, %{
       message: "leak #{secret}",

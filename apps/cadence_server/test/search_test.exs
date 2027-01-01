@@ -229,7 +229,7 @@ defmodule Cadence.Server.SearchTest do
     end
 
     test "redacts node messages and skips quarantined snapshots" do
-      secret = "ghp_123456789012345678901234567890123456"
+      secret = Cadence.ServerFixtures.github_token()
 
       project = project(Ecto.UUID.generate(), %{name: "Safe", slug: "safe"})
 

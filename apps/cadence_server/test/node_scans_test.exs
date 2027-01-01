@@ -5,9 +5,10 @@ defmodule Cadence.Server.NodeScansTest do
 
   import Cadence.ServerFixtures
 
-  alias Cadence.Server.{Incident, NodeScans, Repo}
+  alias Cadence.Server.{Incident, Incidents, NodeScans, Repo}
+  alias Cadence.Shared.Project
 
-  @secret "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+  @secret Cadence.ServerFixtures.github_token()
 
   setup do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: false)
@@ -146,6 +147,83 @@ defmodule Cadence.Server.NodeScansTest do
       refute details =~ @secret
       refute details =~ "deploy_key"
       refute details =~ "# Notes"
+    end
+  end
+
+  describe "recheck_open_incidents/0" do
+    test "auto-resolves push-scan incidents whose snapshot now scans clean" do
+      project = project(Ecto.UUID.generate())
+      node = node_with_snapshot(project, %{"README.md" => "# Clean\n"})
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected in pushed snapshot",
+          details: %{stage: :push_scan, patterns: [:generic_assignment], sensitive_paths: 0}
+        })
+
+      assert %{checked: 1, resolved: 1, kept: 0} = NodeScans.recheck_open_incidents()
+
+      resolved = Repo.get!(Incident, incident.id)
+      assert resolved.status == :resolved
+      assert is_nil(resolved.resolved_by)
+      assert %DateTime{} = resolved.resolved_at
+      refute Incidents.blocking_node?(project.id, node.id)
+    end
+
+    test "resolves once a newly ignored path hides the only finding" do
+      project = project(Ecto.UUID.generate())
+      node = node_with_snapshot(project, %{".env" => "SAFE=1\n"})
+
+      assert :ok = NodeScans.scan_node(project.id, node)
+      assert [incident] = open_incidents(project)
+      assert %{checked: 1, resolved: 0, kept: 1} = NodeScans.recheck_open_incidents()
+
+      _updated =
+        Repo.get!(Project, project.id)
+        |> Project.changeset(%{ignore_patterns: [".env"]})
+        |> Repo.update!()
+
+      assert %{checked: 1, resolved: 1, kept: 0} = NodeScans.recheck_open_incidents()
+      assert Repo.get!(Incident, incident.id).status == :resolved
+    end
+
+    test "keeps incidents open when the snapshot still contains a secret" do
+      project = project(Ecto.UUID.generate())
+      node = node_with_snapshot(project, %{"config.txt" => "token: #{@secret}\n"})
+
+      assert :ok = NodeScans.scan_node(project.id, node)
+      assert [incident] = open_incidents(project)
+      assert %{checked: 1, resolved: 0, kept: 1} = NodeScans.recheck_open_incidents()
+      assert Repo.get!(Incident, incident.id).status == :open
+    end
+
+    test "ignores non-push-scan and non-node incidents" do
+      project = project(Ecto.UUID.generate())
+
+      {:ok, _proposal_incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          proposal_id: Ecto.UUID.generate(),
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected in meld result",
+          details: %{stage: :push_scan, patterns: [:github_token]}
+        })
+
+      {:ok, _high} =
+        Incidents.open(%{
+          project_id: project.id,
+          kind: :meld_failed,
+          severity: :high,
+          title: "Meld failed",
+          details: %{reason: :timeout}
+        })
+
+      assert %{checked: 0, resolved: 0, kept: 0} = NodeScans.recheck_open_incidents()
     end
   end
 

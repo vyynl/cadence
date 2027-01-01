@@ -160,7 +160,7 @@ defmodule Cadence.Server.IncidentsTest do
                  kind: :secret_detected,
                  severity: :critical,
                  title: "Secret detected",
-                 details: %{note: "api_key = abcdefghijklmnop"}
+                 details: %{note: "api_key = #{Cadence.ServerFixtures.github_token()}"}
                })
 
       assert changeset.errors[:details]
@@ -293,6 +293,38 @@ defmodule Cadence.Server.IncidentsTest do
 
       assert Incidents.resolve(actor(owner), project.id, Ecto.UUID.generate()) ==
                {:error, :not_found}
+    end
+  end
+
+  describe "resolve_automatically/1" do
+    test "resolves without a deciding actor and broadcasts once" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      node = node_fixture(project)
+      incident = open_incident(project, node)
+      Phoenix.PubSub.subscribe(Cadence.Server.PubSub, "project:#{project.id}")
+
+      assert {:ok, resolved} = Incidents.resolve_automatically(incident)
+      assert resolved.status == :resolved
+      assert is_nil(resolved.resolved_by)
+      assert %DateTime{} = resolved.resolved_at
+      refute Incidents.blocking_node?(project.id, node.id)
+
+      assert_receive {:incidents_changed, project_id, incident_id, _proposal_id, _node_id}
+      assert project_id == project.id
+      assert incident_id == incident.id
+
+      assert {:ok, again} = Incidents.resolve_automatically(incident)
+      assert again.resolved_at == resolved.resolved_at
+      refute_receive {:incidents_changed, _project_id, _incident_id, _proposal_id, _node_id}
+    end
+
+    test "returns not_found for a missing incident" do
+      assert {:error, :not_found} =
+               Incidents.resolve_automatically(%Incident{
+                 id: Ecto.UUID.generate(),
+                 project_id: Ecto.UUID.generate()
+               })
     end
   end
 
