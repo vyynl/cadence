@@ -137,6 +137,28 @@ defmodule Cadence.ServerWeb.SyncNodesTest do
     assert Repo.aggregate(Node, :count, :id) == 2
   end
 
+  test "accepts commit messages longer than 255 characters", %{
+    conn: conn,
+    project: project,
+    plaintext: plaintext
+  } do
+    dag = build_dag(tmp_dir())
+    long_message = String.duplicate("long imported commit message ", 15) <> "end"
+    assert String.length(long_message) > 255
+
+    payload = %{
+      "nodes" => [node_payload(project, dag.root_id, dag.root, [], dag.repo, long_message)]
+    }
+
+    push = conn |> authed(plaintext) |> post_json("/sync/nodes", payload)
+    assert %{"mappings" => [_mapping]} = json_response(push, 200)
+
+    pull = authed_conn(plaintext) |> get("/sync/nodes?project_id=#{project.id}")
+    assert %{"nodes" => [node]} = json_response(pull, 200)
+    assert node["message"] == long_message
+    assert Repo.get!(Node, dag.root_id).message == long_message
+  end
+
   test "pull paginates with the seq cursor", %{
     conn: conn,
     project: project,

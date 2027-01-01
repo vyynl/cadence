@@ -172,6 +172,9 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- Syncing imported Git history no longer returns HTTP 500 when a commit message
+  exceeds 255 characters; server `nodes.message` is now unbounded `text`
+  (`20261231008000_widen_node_message_to_text`).
 - Daemon sync persists the server's `410 project was deleted` provisioning
   refusal, short-circuits further provision calls, and skips the project in the
   sync worker until an explicit wake or `POST /sync/retry` clears the marker.
