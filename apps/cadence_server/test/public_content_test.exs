@@ -8,6 +8,10 @@ defmodule Cadence.Server.PublicContentTest do
   @anthropic_key "sk-ant-api03-" <> "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
   @password "V6yH2kP9" <> "mQ4xR7tB"
   @demo_password "myDemoPassw0rd" <> "X9"
+  @all_letters "correcthorsebatterystaple"
+  @punct_secret "P@ssw0rd!AbCdEf12"
+  @product_secret "prod-test-AbCd1234567890"
+  @base64_secret "AbCd1234+/EfGhIj=="
 
   @private_key_body "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gtcnNh\n" <>
                       "AAAA8T2fQ9mZ4kL7vN1xR6pW3sY8hJ0cD5bG2uK9oP4qM7rT1vX6yB3nF8wC0dE5gH2jL9"
@@ -52,8 +56,13 @@ defmodule Cadence.Server.PublicContentTest do
 
     test "redacts generic assignments" do
       for text <- [
-            ~s(password = "#{@password}"),
-            ~s(password = "#{@demo_password}")
+            assignment("password", ~s("#{@password}")),
+            assignment("password", ~s("#{@demo_password}")),
+            assignment("password", ~s("#{@all_letters}")),
+            assignment("password", ~s("#{@punct_secret}")),
+            assignment("api_key", ~s("#{@product_secret}")),
+            assignment("password", @base64_secret, "="),
+            assignment(~s("password"), ~s("#{@punct_secret}"), ": ")
           ] do
         assert {redacted, findings} = PublicContent.redact(text)
         assert redacted =~ "[REDACTED]"
@@ -69,7 +78,6 @@ defmodule Cadence.Server.PublicContentTest do
             ~s(password = "correct-horse-battery"),
             ~s(password: "valid_password_123"),
             ~s(password: "password123456"),
-            ~s(api_key = "sk_live_abc123"),
             "-----BEGIN OPENSSH PRIVATE KEY-----\nc2VjcmV0\n-----END OPENSSH PRIVATE KEY-----"
           ] do
         assert {redacted, findings} = PublicContent.redact(text)
@@ -78,12 +86,21 @@ defmodule Cadence.Server.PublicContentTest do
       end
     end
 
+    test "does not suppress real-looking tokens that merely contain fixture words" do
+      token = "ghp_" <> "A1b2demoC3d4E5f6G7h8I9j0K1l2M3n4"
+      assert {redacted, findings} = PublicContent.redact("token: #{token}")
+      assert redacted =~ "[REDACTED]"
+      refute redacted =~ token
+      assert :github_token in findings
+    end
+
     test "ignores code references that look like generic assignments" do
       for text <- [
             ~s|client_secret: System.get_env("CAD_OAUTH_CLIENT_SECRET")|,
             ~s|api_key: System.get_env("CAD_LLM_API_KEY")|,
             "secret: TOTP.format_secret(secret)",
-            "token: proposal.token"
+            "token: proposal.token",
+            "password: fetch_secret_value()"
           ] do
         assert PublicContent.redact(text) == {text, []}
       end
@@ -118,6 +135,9 @@ defmodule Cadence.Server.PublicContentTest do
             ".env.local",
             "llm.env",
             "config/secrets.env",
+            "prod.env.local",
+            "app.env.bak",
+            "secrets.env.local",
             "config/prod.pem",
             "id_rsa",
             "secrets.yml"
@@ -152,6 +172,10 @@ defmodule Cadence.Server.PublicContentTest do
       assert {visible, 1} = PublicContent.filter_entries(entries)
       assert Enum.map(visible, & &1.path) == ["README.md", ".env.example", "src"]
     end
+  end
+
+  defp assignment(key, value, separator \\ " = ") do
+    key <> separator <> value
   end
 
   describe "binary?/1" do

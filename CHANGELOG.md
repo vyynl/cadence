@@ -103,6 +103,16 @@ Notable changes to Cadence. The format follows
 
 ### Changed
 
+- The member review page now opens directly on the changed code: a changed-file
+  list sits beside the selected file's bounded line-level diff with old/new
+  line numbers, highlighted added/deleted rows, and automatic scroll to the
+  first change (or `?file=path&line=N`). Decision controls appear above the
+  workspace, and signed-in project members opening a shareable
+  `/proposals/:token` link are redirected to the review workspace; anonymous
+  visitors and non-members keep the path-only public page. Sensitive paths,
+  quarantined/isolated results, ignored paths, binary files, and oversized
+  diffs stay hidden or truncated under the existing scan/file caps. No new
+  environment variables or schema changes.
 - The daemon's default auto-commit debounce is now 30 minutes
   (`CAD_WATCH_DEBOUNCE_MS=1800000`; still per-project and configurable). On
   startup, each rehydrated project compares its working tree with its session
@@ -172,6 +182,12 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- Generic secret assignment detection now catches quoted values with
+  punctuation or no digits, unquoted base64-like values, and JSON-style quoted
+  keys, while still ignoring code references (`System.get_env(...)`,
+  `proposal.token`) and whole-value placeholders only (a real value containing
+  a word such as `test` is not suppressed). `.env` filename matching also
+  covers variants such as `prod.env.local` and `app.env.bak`.
 - Secret quarantine false positives no longer flood pushed nodes with
   `secret_detected` incidents: `secrets.ex`/`credentials.lua`/`secrets.md`
   source and docs files are no longer treated as sensitive paths while

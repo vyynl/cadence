@@ -18,6 +18,13 @@ defmodule Cadence.Shared.DiffTest do
     refute file.binary
     assert kinds(file) == [:ctx, :del, :add, :ctx]
     assert texts(file) == ["a", "b", "x", "c"]
+
+    assert Enum.map(file.lines, &{&1.old_line, &1.new_line}) == [
+             {1, 1},
+             {2, nil},
+             {nil, 2},
+             {3, 3}
+           ]
   end
 
   test "added and deleted files are wholly one kind" do
@@ -28,6 +35,8 @@ defmodule Cadence.Shared.DiffTest do
 
     assert kinds(a) == [:add, :add]
     assert kinds(d) == [:del]
+    assert Enum.map(a.lines, & &1.new_line) == [1, 2]
+    assert Enum.map(d.lines, & &1.old_line) == [1]
   end
 
   test "identical content yields no lines" do
@@ -73,6 +82,11 @@ defmodule Cadence.Shared.DiffTest do
     %{files: [file]} = Diff.files([change])
     assert file.binary
     assert file.lines == []
+
+    invalid = %{path: "bad.txt", status: :added, old_content: nil, new_content: <<0xFF, 0xFE>>}
+    %{files: [bad]} = Diff.files([invalid])
+    assert bad.binary
+    assert bad.lines == []
   end
 
   test "marks oversized text diffs truncated without running Myers" do

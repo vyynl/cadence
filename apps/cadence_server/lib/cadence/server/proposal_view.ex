@@ -8,8 +8,10 @@ defmodule Cadence.Server.ProposalView do
   generic count) and a secret value in a visible result file quarantines the
   whole result — see spec §7.6, "Proposal results (4a-2)".
 
-  The diff is file-level and relative to the **first** parent; parent
-  selection and line-level diffs belong to the review UI (4c).
+  `result/3` is the file-level projection for the public page, relative to the
+  **first** parent. `review_diffs/3` is the member-review counterpart: bounded
+  line-level diffs (redacted-path filtered, never cached) for the authenticated
+  review page; it returns no content for quarantined results.
 
   `verify_resolution/1` is the incident-resolution counterpart: it re-scans a
   proposal's stored result, so a proposal incident cannot be clicked away while
@@ -36,7 +38,7 @@ defmodule Cadence.Server.ProposalView do
     Repo
   }
 
-  alias Cadence.Shared.{GitStore, Node, Project}
+  alias Cadence.Shared.{Diff, GitStore, Node, Project}
 
   # Result of the meld, as produced by `result/3`.
   #
@@ -56,6 +58,37 @@ defmodule Cadence.Server.ProposalView do
                  deleted: non_neg_integer()
                },
                files: [%{path: String.t(), status: :added | :modified | :deleted}]
+             }}
+
+  @type review_line :: %{
+          kind: :ctx | :add | :del | :skip,
+          text: String.t(),
+          old_line: pos_integer() | nil,
+          new_line: pos_integer() | nil
+        }
+
+  @type review_file :: %{
+          path: String.t(),
+          status: :added | :modified | :deleted,
+          binary: boolean(),
+          truncated: boolean(),
+          redacted?: boolean(),
+          lines: [review_line()]
+        }
+
+  @type review_result ::
+          :none
+          | {:error, :missing_objects | :too_large | :quarantined}
+          | {:ok,
+             %{
+               files: [review_file()],
+               truncated?: boolean(),
+               hidden_count: non_neg_integer(),
+               summary: %{
+                 added: non_neg_integer(),
+                 modified: non_neg_integer(),
+                 deleted: non_neg_integer()
+               }
              }}
 
   @doc """
@@ -211,6 +244,47 @@ defmodule Cadence.Server.ProposalView do
     end
   end
 
+  @doc """
+  Line-level diff of the meld result for the member review page (spec §7.2,
+  §7.6).
+
+  Same visibility rules as `result/3`: ignored `CAD_IGNORE` paths are treated
+  as absent, sensitive paths are omitted with a generic hidden count, and a
+  secret in a visible result file returns `{:error, :quarantined}` without
+  returning any content. Binary and oversized files are marked rather than
+  diffed; per-file lines and bytes are bounded by `CAD_FILE_MAX_LINES` /
+  `CAD_FILE_MAX_BYTES` and the visible-file cap by `CAD_PROPOSAL_MAX_FILES`.
+  Promotions return `:none`. Diff content is redacted on both the parent and
+  result sides so a removed credential in parent history is not revealed;
+  payloads contain file content and are never cached or rendered on the public
+  proposal page.
+  """
+  @spec review_diffs(Project.t(), Proposal.t(), keyword()) :: review_result()
+  def review_diffs(project, proposal, opts \\ [])
+
+  def review_diffs(%Project{}, %Proposal{kind: :promotion}, _opts), do: :none
+
+  def review_diffs(%Project{} = project, %Proposal{} = proposal, opts) do
+    limits = review_limits(opts)
+    scan_limits = Portfolio.scan_limits()
+    ignore_patterns = project.ignore_patterns || []
+    repo = ProjectGit.open(project.id)
+    first_parent_sha = first_parent_commit(proposal)
+
+    with {:ok, result_blobs} <-
+           walk(repo, proposal.meld_commit_sha, scan_limits, ignore_patterns) do
+      if quarantined?(result_blobs) do
+        {:error, :quarantined}
+      else
+        case walk(repo, first_parent_sha, scan_limits, ignore_patterns) do
+          {:ok, parent_blobs} -> {:ok, review_diff(result_blobs, parent_blobs, limits)}
+          {:error, :too_large} -> {:error, :too_large}
+          {:error, _reason} -> {:error, :missing_objects}
+        end
+      end
+    end
+  end
+
   @doc false
   @spec result_cache_key(Project.t(), Proposal.t(), keyword()) :: {:ok, tuple()} | :no_cache
   def result_cache_key(project, proposal, opts \\ [])
@@ -325,6 +399,104 @@ defmodule Cadence.Server.ProposalView do
       {:ok, %Project{ignore_patterns: patterns}} -> patterns || []
       _other -> []
     end
+  end
+
+  defp review_diff(result_blobs, parent_blobs, limits) do
+    old = Map.new(parent_blobs, &{&1.path, &1})
+    new = Map.new(result_blobs, &{&1.path, &1})
+
+    changes =
+      (Map.keys(old) ++ Map.keys(new))
+      |> Enum.uniq()
+      |> Enum.reduce([], fn path, acc ->
+        case change_status(Map.get(old, path), Map.get(new, path)) do
+          nil -> acc
+          status -> [%{path: path, status: status} | acc]
+        end
+      end)
+      |> Enum.sort_by(& &1.path)
+
+    {visible, hidden_count} = PublicContent.filter_entries(changes)
+
+    # A secret removed by this proposal lives in the parent blob, which the
+    # result-tree quarantine scan never sees. Redact both sides before diffing
+    # so deleted lines cannot reveal an old credential, and flag the file.
+    {content_changes, redacted_paths} =
+      Enum.map_reduce(visible, MapSet.new(), fn %{path: path, status: status}, redacted ->
+        {old_content, old_redacted?} =
+          redact_content(blob_content(Map.get(old, path)))
+
+        {new_content, new_redacted?} =
+          redact_content(blob_content(Map.get(new, path)))
+
+        change = %{
+          path: path,
+          status: status,
+          old_content: old_content,
+          new_content: new_content
+        }
+
+        if old_redacted? or new_redacted? do
+          {change, MapSet.put(redacted, path)}
+        else
+          {change, redacted}
+        end
+      end)
+
+    diff =
+      Diff.files(content_changes,
+        max_files: limits.max_files,
+        max_lines_per_file: limits.max_lines_per_file,
+        max_bytes: limits.max_bytes,
+        context: 3
+      )
+
+    files =
+      Enum.map(diff.files, fn file ->
+        Map.put(file, :redacted?, MapSet.member?(redacted_paths, file.path))
+      end)
+
+    %{
+      files: files,
+      truncated?: diff.truncated,
+      hidden_count: hidden_count,
+      summary: summarize(visible)
+    }
+  end
+
+  defp redact_content(nil), do: {nil, false}
+
+  defp redact_content(content) when is_binary(content) do
+    {redacted, findings} = PublicContent.redact(content)
+    {redacted, findings != []}
+  end
+
+  defp change_status(nil, nil), do: nil
+  defp change_status(nil, _new), do: :added
+  defp change_status(_old, nil), do: :deleted
+
+  defp change_status(%{ref: ref}, %{ref: ref}), do: nil
+  defp change_status(_old, _new), do: :modified
+
+  defp blob_content(nil), do: nil
+  defp blob_content(%{content: content}), do: content
+
+  defp review_limits(opts) do
+    %{
+      max_files: max_visible_files(opts),
+      max_lines_per_file: review_limit(opts, :max_lines_per_file, :file_max_lines, 2_000),
+      max_bytes: review_limit(opts, :max_bytes, :file_max_bytes, 524_288)
+    }
+  end
+
+  defp review_limit(opts, opt_key, config_key, default) do
+    value =
+      case Keyword.get(opts, opt_key) do
+        value when is_integer(value) and value >= 0 -> value
+        _other -> Application.get_env(:cadence_server, config_key, default)
+      end
+
+    if is_integer(value) and value >= 0, do: value, else: default
   end
 
   defp diff(result_blobs, parent_blobs, max_files) do

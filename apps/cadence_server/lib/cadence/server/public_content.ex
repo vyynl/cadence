@@ -29,17 +29,18 @@ defmodule Cadence.Server.PublicContent do
     },
     %{
       name: :generic_assignment,
-      # Only literal, mixed letter+digit values match; code references such as
-      # `api_key: System.get_env(...)` or `token: proposal.token` are not
-      # secrets. Unquoted values also reject a trailing field access/call.
+      # Quoted literals may contain any non-quote character (punctuation and
+      # all-letter passphrases included); JSON-style quoted keys are accepted.
+      # Unquoted literals must include at least one digit or symbol and must
+      # not look like a field access or call (`System.get_env`,
+      # `proposal.token`, `TOTP.format_secret(...)`).
       regex:
-        ~r/\b(?:api[_-]?key|secret|token|password|passwd|pwd|client[_-]?secret)\b[ \t]*[:=][ \t]*(?:"(?=[^"\n]*[A-Za-z])(?=[^"\n]*[0-9])[A-Za-z0-9_\-\.\/+=\t ]{16,}"|'(?=[^'\n]*[A-Za-z])(?=[^'\n]*[0-9])[A-Za-z0-9_\-\.\/+=\t ]{16,}'|(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*[0-9])[A-Za-z0-9_\-]{16,}(?![A-Za-z0-9_\-.\/(]))/i
+        ~r/\b(?:api[_-]?key|secret|token|password|passwd|pwd|client[_-]?secret)\b["']?[ \t]*[:=][ \t]*(?:"[^"\s]{12,}"|'[^'\s]{12,}'|[A-Za-z0-9_\-\/+=!@#$%^&*]{12,}(?![A-Za-z0-9_\-.=()\/]))/i
     }
   ]
 
   @sensitive_basename_patterns [
-    ~r/^\.env($|\.)/i,
-    ~r/\.env$/i,
+    ~r/\.env($|\.)/i,
     ~r/\.(pem|key|p12|pfx|jks|keystore)$/i,
     ~r/^id_(rsa|dsa|ecdsa|ed25519)/i,
     ~r/\.ppk$/i,
@@ -61,9 +62,20 @@ defmodule Cadence.Server.PublicContent do
   )
 
   @example_patterns [~r/\.(example|sample|template)$/i]
-  @placeholder_markers ~w(example placeholder dummy redacted changeme)
+  @placeholder_suffix_regex ~r/(?:example|placeholder|dummy|redacted|changeme)$/i
 
-  @generic_placeholder_regex ~r/(?:^|[^a-z0-9])(?:password|passwd|secret|token|test|valid|example|sample|demo|dummy|fake|placeholder|redacted|changeme)(?:$|[^a-z0-9]|\d)|correct-horse|change-me/i
+  # Whole-value fixture values only: a real value such as
+  # `prod-test-AbCd1234567890` is not suppressed just because it contains
+  # "test", while common test/docs values (`valid_password_123`,
+  # `password123456`, `correct-horse-battery`, `cadence-demo`,
+  # `delete-proposal-token`) stay quiet.
+  @placeholder_fixtures ~w(correct-horse-battery sk_live_abc123)
+
+  @placeholder_segments ~w(
+    example sample demo dummy fake placeholder redacted changeme change me
+    test valid password passwd secret token not the delete proposal
+    cadence cad paste here api key client
+  )
 
   @doc """
   Redact high-confidence secret patterns from `text`.
@@ -179,15 +191,21 @@ defmodule Cadence.Server.PublicContent do
   end
 
   defp placeholder_secret?(:generic_assignment, value) do
-    case Regex.run(~r/^[^:=]+[:=][ \t]*(.+)$/s, value) do
-      [_, rhs] ->
-        rhs = rhs |> String.trim() |> String.trim("\"") |> String.trim("'")
+    case Regex.run(~r/^[^:=]+["']?[:=][ \t]*(.+)$/s, value) do
+      [_, raw_rhs] ->
+        trimmed = String.trim(raw_rhs)
+        quoted? = String.starts_with?(trimmed, "\"") or String.starts_with?(trimmed, "'")
+        rhs = trimmed |> String.trim("\"") |> String.trim("'")
         down = String.downcase(rhs)
 
-        String.length(rhs) < 16 or
-          Regex.match?(@generic_placeholder_regex, down) or
+        # An unquoted RHS that looks like a variable/function/env reference
+        # (all letters, or starting with a sigil) is not a literal secret.
+        fixture_value?(rhs) or
+          String.contains?(rhs, ["\#{", "${", "%{", "<%"]) or
+          (not quoted? and Regex.match?(~r/^[@$:#%]/, rhs)) or
+          (not quoted? and not Regex.match?(~r/[0-9!@#$%^&*+\/=]/, rhs)) or
           Regex.match?(~r/(.)\1{5,}/, rhs) or
-          sequential_run?(down)
+          sequential_fixture?(down)
 
       _other ->
         false
@@ -197,38 +215,56 @@ defmodule Cadence.Server.PublicContent do
   defp placeholder_secret?(_name, value) when is_binary(value) do
     down = String.downcase(value)
 
-    Enum.any?(@placeholder_markers, &String.contains?(down, &1)) or
+    Regex.match?(@placeholder_suffix_regex, value) or
       String.starts_with?(down, "ghp_demo") or
       Regex.match?(~r/(.)\1{5,}/, value) or
-      sequential_run?(down)
+      sequential_fixture?(down)
+  end
+
+  defp fixture_value?(rhs) do
+    down = String.downcase(rhs)
+
+    if down in @placeholder_fixtures do
+      true
+    else
+      segments = Regex.scan(~r/[a-z]+|\d+/, down) |> List.flatten()
+
+      segments != [] and
+        Enum.all?(segments, fn segment ->
+          Regex.match?(~r/^\d+$/, segment) or segment in @placeholder_segments
+        end)
+    end
   end
 
   # Test fixtures and docs often use alphabet/number runs in token-shaped
-  # strings. A run of eight or more consecutive +1/-1 alphanumeric characters
-  # is not realistic key material.
-  defp sequential_run?(value) do
-    {max_run, _run, _prev} =
+  # strings. Treat a value as a fixture only when at least 55% of its
+  # alphanumeric characters belong to runs of eight or more consecutive +1/-1
+  # characters; a real value with a short digit run is not suppressed.
+  defp sequential_fixture?(value) do
+    {closed_runs, current_len, _prev, total} =
       value
       |> String.downcase()
       |> String.to_charlist()
-      |> Enum.reduce({1, 1, nil}, fn ch, {max_run, run, prev} ->
-        cond do
-          not alphanumeric?(ch) ->
-            {max_run, 1, nil}
+      |> Enum.reduce({[], 0, nil, 0}, fn ch, {runs, run, prev, total} ->
+        if alphanumeric?(ch) do
+          cond do
+            run == 0 ->
+              {runs, 1, ch, total + 1}
 
-          is_nil(prev) ->
-            {max_run, 1, ch}
+            ch == prev + 1 or ch == prev - 1 ->
+              {runs, run + 1, ch, total + 1}
 
-          ch == prev + 1 or ch == prev - 1 ->
-            next_run = run + 1
-            {max(max_run, next_run), next_run, ch}
-
-          true ->
-            {max_run, 1, ch}
+            true ->
+              {[run | runs], 1, ch, total + 1}
+          end
+        else
+          {[run | runs], 0, nil, total}
         end
       end)
 
-    max_run >= 8
+    runs = [current_len | closed_runs]
+    covered = runs |> Enum.filter(&(&1 >= 8)) |> Enum.sum()
+    total > 0 and covered >= 8 and covered / total >= 0.55
   end
 
   defp alphanumeric?(ch), do: ch in ?a..?z or ch in ?0..?9

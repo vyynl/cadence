@@ -263,6 +263,127 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert Repo.all(from(n in Node, where: n.git_commit_sha == ^proposal.meld_commit_sha)) == []
     end
 
+    test "shows the selected file's line-level diff and highlights changes", %{
+      conn: conn,
+      owner: owner,
+      proposal: proposal
+    } do
+      {:ok, view, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
+      html = render_async(view)
+
+      assert html =~ "data-review-diff"
+      assert html =~ ~s(data-scroll-line="first-change")
+      assert html =~ "diff-line-del"
+      assert html =~ ">v1</span>"
+      assert html =~ "diff-line-add"
+      assert html =~ ">v2</span>"
+      assert html =~ "review-file-row is-selected"
+      assert html =~ "new.txt"
+
+      {approve_index, _} = :binary.match(html, "Approve")
+      {diff_index, _} = :binary.match(html, "data-review-diff")
+      assert approve_index < diff_index
+    end
+
+    test "opens the requested file and line from the URL", %{
+      conn: conn,
+      owner: owner,
+      proposal: proposal
+    } do
+      {:ok, view, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
+      html = render_async(view)
+      assert html =~ ">v1</span>"
+
+      patched =
+        render_patch(view, "/p/demo/reviews/#{proposal.id}?file=new.txt&line=1")
+
+      assert patched =~ ~s(data-scroll-line="1")
+      assert patched =~ ~s(data-target-line="true")
+      assert patched =~ "diff-line-add is-target"
+      assert patched =~ ">hi</span>"
+      refute patched =~ ">v1</span>"
+    end
+
+    test "hides sensitive path content from the review diff", %{
+      conn: conn,
+      owner: owner,
+      project: project,
+      parent_a: parent_a,
+      parent_b: parent_b
+    } do
+      result =
+        snapshot_tree(
+          project,
+          %{
+            "notes.txt" => "visible diff text\n",
+            ".env" => "TOP_SECRET_VALUE_123\n"
+          },
+          "hidden path result"
+        )
+
+      proposal = meld_proposal(project, owner.id, [parent_a, parent_b], result)
+
+      {:ok, view, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
+      html = render_async(view)
+
+      assert html =~ "visible diff text"
+      assert html =~ "1 file hidden for security"
+      refute html =~ ".env"
+      refute html =~ "TOP_SECRET_VALUE_123"
+    end
+
+    test "redacts a secret removed from the parent side in the review diff", %{
+      conn: conn,
+      owner: owner,
+      project: project
+    } do
+      token = Cadence.ServerFixtures.github_token()
+
+      parent =
+        node_with_snapshot(
+          project,
+          %{"config.txt" => "token: #{token}\nkeep\n"},
+          %{message: "parent with old token"}
+        )
+
+      other = node_with_snapshot(project, %{"config.txt" => "token: other\nkeep\n"})
+      result = snapshot_tree(project, %{"config.txt" => "token: none\nkeep\n"})
+
+      proposal = meld_proposal(project, owner.id, [parent, other], result)
+
+      {:ok, view, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
+      html = render_async(view)
+
+      assert html =~ "Some values were redacted for security."
+      assert html =~ "[REDACTED]"
+      refute html =~ token
+    end
+
+    test "a scan-quarantined result never renders diff content", %{
+      conn: conn,
+      owner: owner,
+      project: project,
+      parent_a: parent_a,
+      parent_b: parent_b
+    } do
+      result =
+        snapshot_tree(
+          project,
+          %{"config.txt" => "token: #{@token}\n"},
+          "leaky result"
+        )
+
+      proposal = meld_proposal(project, owner.id, [parent_a, parent_b], result)
+
+      {:ok, view, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
+      html = render_async(view)
+
+      assert html =~ "Result hidden for review"
+      refute html =~ @token
+      refute html =~ "data-review-diff"
+      refute html =~ "Approve"
+    end
+
     test "an isolated result is hidden and cannot be approved", %{
       conn: conn,
       owner: owner,

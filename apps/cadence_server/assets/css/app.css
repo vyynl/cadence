@@ -2569,6 +2569,145 @@
     margin-top: 0.75rem;
   }
 
+  .review-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    margin-top: 0.85rem;
+  }
+
+  @media (min-width: 900px) {
+    .review-workspace {
+      grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
+      align-items: start;
+    }
+  }
+
+  .review-workspace .file-tree {
+    margin-top: 0;
+  }
+
+  .review-files > p {
+    margin: 0.65rem 0 0;
+  }
+
+  .review-file-row {
+    gap: 0.55rem;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.85rem;
+  }
+
+  .review-file-row.is-selected {
+    background-color: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  }
+
+  .review-file-counts {
+    display: inline-flex;
+    gap: 0.4rem;
+    margin-left: auto;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .diff-count-add {
+    color: var(--status-approved-text);
+  }
+
+  .diff-count-del {
+    color: var(--status-rejected-text);
+  }
+
+  .review-diff-pane {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+  }
+
+  .review-diff-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.65rem;
+    align-items: center;
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--color-base-300);
+    background-color: color-mix(in oklab, var(--color-base-200) 55%, var(--color-base-100));
+  }
+
+  .review-diff-header .file-status {
+    font-family: var(--font-sans);
+    font-size: 0.68rem;
+    text-transform: uppercase;
+  }
+
+  .review-diff-header h3 {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .diff-lines {
+    max-height: min(72vh, 60rem);
+    overflow: auto;
+    border: 0;
+    border-radius: 0;
+    background-color: color-mix(in oklab, var(--color-base-200) 45%, var(--color-base-100));
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-size: 0.8rem;
+    line-height: 1.55;
+  }
+
+  .diff-line {
+    display: grid;
+    grid-template-columns: 1.5rem 3rem 3rem minmax(0, 1fr);
+    min-width: max-content;
+  }
+
+  .diff-sign {
+    color: var(--muted);
+    text-align: center;
+    user-select: none;
+  }
+
+  .diff-old-line,
+  .diff-new-line {
+    min-width: 0;
+  }
+
+  .diff-line-add {
+    background-color: color-mix(in oklab, var(--status-approved) 14%, transparent);
+  }
+
+  .diff-line-add .diff-sign {
+    color: var(--status-approved-text);
+    font-weight: 700;
+  }
+
+  .diff-line-del {
+    background-color: color-mix(in oklab, var(--status-rejected) 14%, transparent);
+  }
+
+  .diff-line-del .diff-sign {
+    color: var(--status-rejected-text);
+    font-weight: 700;
+  }
+
+  .diff-line-skip {
+    color: var(--muted);
+    background-color: color-mix(in oklab, var(--color-base-200) 70%, transparent);
+  }
+
+  .diff-line.is-target {
+    box-shadow: inset 3px 0 0 var(--color-primary);
+  }
+
   /* Review, incident, and run surfaces. */
   .review-page,
   .run-page {

@@ -44,4 +44,16 @@ defmodule Cadence.Server.ReleaseTest do
       assert message =~ "CAD_ADMIN_EMAIL"
     end
   end
+
+  test "recheck_incidents/0 runs the node-scan recheck and prints a summary" do
+    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: false)
+    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+
+    output =
+      ExUnit.CaptureIO.capture_io(fn ->
+        assert :ok = Release.recheck_incidents()
+      end)
+
+    assert output =~ "Rechecked "
+  end
 end

@@ -153,7 +153,8 @@ defmodule Cadence.Server.Release do
   @doc """
   Re-evaluates open critical push-scan incidents with the current scanner and
   project ignore patterns, auto-resolving incidents whose snapshot now scans
-  clean.
+  clean. The command runs in a separate release VM from the live server, so
+  connected pages refresh on reload rather than receiving a PubSub broadcast.
 
       bin/cadence eval 'Cadence.Server.Release.recheck_incidents()'
   """

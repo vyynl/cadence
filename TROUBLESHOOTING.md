@@ -16,17 +16,18 @@ The public-content scanner quarantines snapshots that look like they contain
 credentials and opens a critical incident per node; this is intentionally
 strict, but historical test fixtures or `secrets.ex` source files can trip it.
 After upgrading to an image with narrower scanner rules, re-check open
-push-scan incidents:
+push-scan incidents (source the generated runtime env in the release shell):
 
 ```bash
-docker compose exec cadence /app/bin/cadence eval \
-  'Cadence.Server.Release.recheck_incidents()'
+docker compose exec cadence /bin/sh -c \
+  'set -a; . /secrets/app.env; set +a; exec /app/bin/cadence eval "Cadence.Server.Release.recheck_incidents()"'
 ```
 
 Incidents whose snapshot now scans clean resolve automatically; still-risky
-snapshots stay open. Add local env files (`*.env`, `.env`) to `CAD_IGNORE` in
-the daemon config so future snapshots exclude them, and rotate any credential
-that was actually committed.
+snapshots stay open. The release shell runs in a separate VM, so open browser
+pages refresh on reload. Add local env files (`*.env`, `.env`) to `CAD_IGNORE`
+in the daemon config so future snapshots exclude them, and rotate any
+credential that was actually committed.
 
 ## `docker compose up -d` fails with `unauthorized`
 

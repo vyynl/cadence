@@ -4,13 +4,16 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
 
   Shows the decision state, the proposer/reviewer identities (members only —
   the public `/proposals/:token` page never renders identities), the parents or
-  promotion target, and the same file-level first-parent result as the public
-  page, plus an integrity notice when the stored result cannot be verified.
+  promotion target, and a bounded line-level review workspace for a clean,
+  non-isolated meld result (spec §7.6), plus an integrity notice when the stored
+  result cannot be verified. The workspace defaults to the first changed file
+  and supports `?file=path&line=N` selection; quarantined/isolated results use
+  the generic hidden notice and never compute file content.
 
   Decisions go through `Cadence.Server.Proposals`, never through this module:
   the LiveView re-checks `can_decide?/1` on every event (Iron Law 10) and maps
-  the context's errors to flashes. Nothing renders file content and there is no
-  raw toggle; result content stays path-only.
+  the context's errors to flashes. Diff content is escaped plain text; there is
+  no raw toggle or Markdown rendering of result files.
 
   Authorization runs in `handle_params/3` (a refused visitor must be redirected)
   while the review payload is loaded with `assign_async/3`, so the expiring
@@ -45,7 +48,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
     PublicContent
   }
 
-  alias Cadence.ServerWeb.Components.{Core, ProposalResult}
+  alias Cadence.ServerWeb.Components.{Core, ProposalResult, ProposalReview}
   alias Cadence.ServerWeb.{Presentation, ProjectPane, ReviewAccess}
   alias Cadence.Shared.{Project, UUID}
   alias Phoenix.LiveView.AsyncResult
@@ -60,6 +63,8 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
        not_found: false,
        can_decide?: false,
        can_manage?: false,
+       selected_file: nil,
+       selected_line: nil,
        subscribed_project_id: nil
      )}
   end
@@ -68,6 +73,18 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
   def handle_params(params, _uri, socket) do
     case ReviewAccess.authorize(socket.assigns[:current_user], params["slug"]) do
       {:ok, project, membership} ->
+        proposal_id = normalize_id(params["proposal_id"])
+
+        same_review? =
+          case socket.assigns[:project] do
+            %Project{id: id} ->
+              id == project.id and socket.assigns[:proposal_id] == proposal_id and
+                review_loaded?(socket)
+
+            _other ->
+              false
+          end
+
         socket =
           socket
           |> maybe_subscribe(project)
@@ -76,13 +93,19 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
             project: project,
             active_tab: :reviews,
             membership: membership,
-            proposal_id: normalize_id(params["proposal_id"]),
+            proposal_id: proposal_id,
+            selected_file: normalize_file(params["file"]),
+            selected_line: parse_line(params["line"]),
             not_found: false,
             can_decide?: Authorization.can_decide?(membership),
             can_manage?: Authorization.can_manage?(membership)
           )
 
-        {:noreply, load_review(socket)}
+        if same_review? do
+          {:noreply, socket}
+        else
+          {:noreply, load_review(socket)}
+        end
 
       {:error, :forbidden} ->
         # `push_navigate/2` accepts only :to/:replace — a `flash:` option is
@@ -229,38 +252,6 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
             </:actions>
           </Core.page_header>
 
-          <Core.section_card title="Parents" class="proposal-parents">
-            <ul :if={review.parents != []} class="file-tree">
-              <li :for={parent <- review.parents} class="space-y-1">
-                <a class="file-row hl" href={~p"/p/#{@project.slug}/n/#{parent.id}"}>
-                  <span class="file-kind">node</span>
-                  <span class="file-name">{redact_message(parent.message) || "(no message)"}</span>
-                </a>
-                <p class="muted flex flex-wrap items-center gap-2 px-3 pb-2 text-xs">
-                  <span class="flag-badge">{Presentation.format_flags(parent.flags, parent.pinned)}</span>
-                  <code>{String.slice(parent.git_commit_sha, 0, 12)}</code>
-                </p>
-              </li>
-            </ul>
-
-            <p :if={review.parents == []} class="muted text-sm">No parent nodes are available.</p>
-          </Core.section_card>
-
-          <Core.section_card class="proposal-result">
-            <ProposalResult.result
-              result={if review.isolated?, do: :isolated, else: review.result}
-              audience={:review}
-              project_slug={@project.slug}
-              target_node={review.target_node}
-            />
-
-            <Core.callout :if={review.integrity != :ok} kind={:warning}>
-              <p>
-                The stored result could not be verified ({integrity_label(review.integrity)}), so it cannot be approved.
-              </p>
-            </Core.callout>
-          </Core.section_card>
-
           <Core.section_card
             :if={@can_decide? and review.proposal.status == :pending}
             title="Decision"
@@ -300,6 +291,48 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
                 View the {if review.proposal.kind == :meld, do: "meld", else: "promoted"} node
               </a>
             </p>
+          </Core.section_card>
+
+          <Core.section_card class="proposal-result">
+            <%= if review.diffs do %>
+              <ProposalReview.workspace
+                diffs={review.diffs}
+                selected_file={selected_file(review, @selected_file)}
+                selected_line={@selected_line}
+                project_slug={@project.slug}
+                proposal_id={review.proposal.id}
+              />
+            <% else %>
+              <ProposalResult.result
+                result={if review.isolated?, do: :isolated, else: review.result}
+                audience={:review}
+                project_slug={@project.slug}
+                target_node={review.target_node}
+              />
+            <% end %>
+
+            <Core.callout :if={review.integrity != :ok} kind={:warning}>
+              <p>
+                The stored result could not be verified ({integrity_label(review.integrity)}), so it cannot be approved.
+              </p>
+            </Core.callout>
+          </Core.section_card>
+
+          <Core.section_card title="Parents" class="proposal-parents">
+            <ul :if={review.parents != []} class="file-tree">
+              <li :for={parent <- review.parents} class="space-y-1">
+                <a class="file-row hl" href={~p"/p/#{@project.slug}/n/#{parent.id}"}>
+                  <span class="file-kind">node</span>
+                  <span class="file-name">{redact_message(parent.message) || "(no message)"}</span>
+                </a>
+                <p class="muted flex flex-wrap items-center gap-2 px-3 pb-2 text-xs">
+                  <span class="flag-badge">{Presentation.format_flags(parent.flags, parent.pinned)}</span>
+                  <code>{String.slice(parent.git_commit_sha, 0, 12)}</code>
+                </p>
+              </li>
+            </ul>
+
+            <p :if={review.parents == []} class="muted text-sm">No parent nodes are available.</p>
           </Core.section_card>
         </.async_result>
       <% end %>
@@ -430,6 +463,20 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
 
     decision_node = Proposals.decision_node(proposal)
     isolated? = ProposalView.isolated?(proposal)
+    base_result = if(isolated?, do: nil, else: ProposalView.result(project, proposal))
+
+    {result, diffs} =
+      case {isolated?, base_result} do
+        {false, {:ok, %{quarantined?: false}}} ->
+          case ProposalView.review_diffs(project, proposal) do
+            {:ok, diffs} -> {base_result, diffs}
+            {:error, reason} -> {{:error, reason}, nil}
+            :none -> {base_result, nil}
+          end
+
+        _other ->
+          {base_result, nil}
+      end
 
     %{
       proposal: proposal,
@@ -442,7 +489,8 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
       # work. `isolated?` is read only by `approvable?/1` and `blocked_reason/1`;
       # the template maps it to `:isolated` and never reads `result` here, which
       # stays nil for an isolated proposal.
-      result: if(isolated?, do: nil, else: ProposalView.result(project, proposal)),
+      result: result,
+      diffs: diffs,
       integrity: Proposals.result_integrity(project.id, proposal),
       result_node: Proposals.result_node(proposal),
       # The context refuses approval when an open critical incident quarantines
@@ -559,6 +607,32 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
       :error -> id
     end
   end
+
+  defp normalize_file(file) when is_binary(file) do
+    case String.trim(file) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp normalize_file(_file), do: nil
+
+  defp parse_line(line) when is_binary(line) do
+    case Integer.parse(String.trim(line)) do
+      {number, ""} when number > 0 -> number
+      _other -> nil
+    end
+  end
+
+  defp parse_line(_line), do: nil
+
+  defp selected_file(%{diffs: %{files: files}}, requested) when is_list(files) do
+    if is_binary(requested) and Enum.any?(files, &(&1.path == requested)) do
+      requested
+    end
+  end
+
+  defp selected_file(_review, _requested), do: nil
 
   defp integrity_label({:error, reason}) when is_atom(reason), do: Atom.to_string(reason)
   defp integrity_label(_integrity), do: "unknown"

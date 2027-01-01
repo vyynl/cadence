@@ -24,6 +24,40 @@ const Hooks = {
     destroyed() {
       if (this.cleanup) this.cleanup()
     }
+  },
+  ReviewDiff: {
+    mounted() {
+      this.scrollToTarget()
+    },
+    updated() {
+      this.scrollToTarget()
+    },
+    scrollToTarget() {
+      const file = this.el.dataset.reviewFile || ""
+      const line = this.el.dataset.scrollLine || "first-change"
+      const key = `${file}:${line}`
+      if (this.lastScrollKey === key) return
+
+      const target =
+        this.el.querySelector('[data-target-line="true"]') ||
+        this.el.querySelector(".diff-line-add, .diff-line-del")
+
+      if (!target) return
+      this.lastScrollKey = key
+
+      const top =
+        target.getBoundingClientRect().top -
+        this.el.getBoundingClientRect().top +
+        this.el.scrollTop
+      const reduced =
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+      this.el.scrollTo({
+        top: Math.max(top - Math.max(this.el.clientHeight * 0.3, 24), 0),
+        behavior: reduced ? "auto" : "smooth"
+      })
+    }
   }
 }
 

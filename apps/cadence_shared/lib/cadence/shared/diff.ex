@@ -1,11 +1,13 @@
 defmodule Cadence.Shared.Diff do
   @moduledoc """
   Turns `Cadence.Shared.GitStore.diff_trees/3` changes into renderable line
-  diffs for the UI (the Neovim hover panel today; the web UI later).
+  diffs for the UI (the Neovim hover panel, TUI, and member web review page).
 
   Line-level diffing uses `List.myers_difference/2` from the standard library,
-  so no additional dependency is needed. Unchanged runs longer than the context
-  window collapse into a single `:skip` marker (`…`).
+  so no additional dependency is needed. Each line carries `old_line`/`new_line`
+  numbers (nil where the side has no line, including `:skip` markers). Unchanged
+  runs longer than the context window collapse into a single `:skip` marker
+  (`…`).
   """
 
   @default_context 3
@@ -15,12 +17,19 @@ defmodule Cadence.Shared.Diff do
 
   @type kind :: :ctx | :add | :del | :skip
 
+  @type line :: %{
+          kind: kind(),
+          text: String.t(),
+          old_line: pos_integer() | nil,
+          new_line: pos_integer() | nil
+        }
+
   @type file :: %{
           path: String.t(),
           status: :added | :modified | :deleted,
           binary: boolean(),
           truncated: boolean(),
-          lines: [%{kind: kind(), text: String.t()}]
+          lines: [line()]
         }
 
   @doc """
@@ -113,16 +122,48 @@ defmodule Cadence.Shared.Diff do
     if binary?(old), do: {true, []}, else: {false, tag(split_lines(old), :del)}
   end
 
-  defp tag(lines, kind), do: Enum.map(lines, &%{kind: kind, text: &1})
+  defp tag(lines, :add) do
+    lines
+    |> Enum.with_index(1)
+    |> Enum.map(fn {text, line} ->
+      %{kind: :add, text: text, old_line: nil, new_line: line}
+    end)
+  end
+
+  defp tag(lines, :del) do
+    lines
+    |> Enum.with_index(1)
+    |> Enum.map(fn {text, line} ->
+      %{kind: :del, text: text, old_line: line, new_line: nil}
+    end)
+  end
 
   defp myers(old, new) do
-    old
-    |> List.myers_difference(new)
-    |> Enum.flat_map(fn
-      {:eq, lines} -> tag(lines, :ctx)
-      {:del, lines} -> tag(lines, :del)
-      {:ins, lines} -> tag(lines, :add)
-    end)
+    {rows, _old_line, _new_line} =
+      old
+      |> List.myers_difference(new)
+      |> Enum.reduce({[], 1, 1}, fn {op, lines}, {acc, old_line, new_line} ->
+        {block, next_old, next_new} =
+          Enum.reduce(lines, {[], old_line, new_line}, fn text, {rows, old, new} ->
+            case op do
+              :eq ->
+                row = %{kind: :ctx, text: text, old_line: old, new_line: new}
+                {[row | rows], old + 1, new + 1}
+
+              :del ->
+                row = %{kind: :del, text: text, old_line: old, new_line: nil}
+                {[row | rows], old + 1, new}
+
+              :ins ->
+                row = %{kind: :add, text: text, old_line: nil, new_line: new}
+                {[row | rows], old, new + 1}
+            end
+          end)
+
+        {block ++ acc, next_old, next_new}
+      end)
+
+    Enum.reverse(rows)
   end
 
   # Keep `context` lines around each change; collapse omitted runs into one `…`.
@@ -145,9 +186,14 @@ defmodule Cadence.Shared.Diff do
         |> Enum.with_index()
         |> Enum.reduce({[], false}, fn {line, index}, {acc, skipping} ->
           cond do
-            MapSet.member?(keep, index) -> {[line | acc], false}
-            skipping -> {acc, true}
-            true -> {[%{kind: :skip, text: "…"} | acc], true}
+            MapSet.member?(keep, index) ->
+              {[line | acc], false}
+
+            skipping ->
+              {acc, true}
+
+            true ->
+              {[%{kind: :skip, text: "…", old_line: nil, new_line: nil} | acc], true}
           end
         end)
 
@@ -164,5 +210,7 @@ defmodule Cadence.Shared.Diff do
     end
   end
 
-  defp binary?(text), do: is_binary(text) and String.contains?(text, <<0>>)
+  defp binary?(text) do
+    is_binary(text) and (not String.valid?(text) or String.contains?(text, <<0>>))
+  end
 end

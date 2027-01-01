@@ -63,6 +63,25 @@ defmodule Cadence.ServerWeb.ProposalPageTest do
     assert html_response(conn, 404) =~ "Proposal not found"
   end
 
+  test "redirects signed-in project members to the review workspace", %{
+    conn: conn,
+    project: project,
+    proposal: proposal
+  } do
+    member = Ash.Seed.seed!(User, %{email: "member@example.com", name: "Mia Member"})
+    membership(project, member.id, :viewer)
+    member_conn = Cadence.ServerWeb.PasskeyTestHelpers.signed_conn(conn, member)
+
+    assert redirected_to(member_conn |> get("/proposals/#{proposal.token}")) ==
+             "/p/#{project.slug}/reviews/#{proposal.id}"
+
+    stranger = Ash.Seed.seed!(User, %{email: "stranger@example.com", name: "Stan Stranger"})
+    stranger_conn = Cadence.ServerWeb.PasskeyTestHelpers.signed_conn(conn, stranger)
+
+    html = stranger_conn |> get("/proposals/#{proposal.token}") |> html_response(200)
+    assert html =~ "Approval is not available on this page."
+  end
+
   test "renders a meld proposal with metadata, parents, and the file-level diff", %{
     conn: conn,
     project: project,

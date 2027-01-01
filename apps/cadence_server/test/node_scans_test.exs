@@ -201,6 +201,64 @@ defmodule Cadence.Server.NodeScansTest do
       assert Repo.get!(Incident, incident.id).status == :open
     end
 
+    test "resolves scan_incomplete once the file cap allows a clean scan" do
+      project = project(Ecto.UUID.generate())
+
+      node =
+        node_with_snapshot(project, %{
+          "README.md" => "# Clean\n",
+          "src/app.ex" => "defmodule App do\nend\n"
+        })
+
+      with_scan_limit(:scan_max_files, 1, fn ->
+        assert :ok = NodeScans.scan_node(project.id, node)
+        assert [incident] = open_incidents(project)
+        assert incident.kind == :scan_incomplete
+        assert %{checked: 1, resolved: 0, kept: 1} = NodeScans.recheck_open_incidents()
+
+        Application.put_env(:cadence_server, :scan_max_files, 2)
+        assert %{checked: 1, resolved: 1, kept: 0} = NodeScans.recheck_open_incidents()
+        assert Repo.get!(Incident, incident.id).status == :resolved
+      end)
+    end
+
+    test "keeps incidents open when the snapshot is unreadable" do
+      project = project(Ecto.UUID.generate())
+      _existing = node_with_snapshot(project, %{"README.md" => "# One\n"})
+      node = node_fixture(project, %{git_commit_sha: String.duplicate("c", 40)})
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected in pushed snapshot",
+          details: %{stage: :push_scan, patterns: [:github_token], sensitive_paths: 0}
+        })
+
+      assert %{checked: 1, resolved: 0, kept: 1} = NodeScans.recheck_open_incidents()
+      assert Repo.get!(Incident, incident.id).status == :open
+    end
+
+    test "skips node incidents whose stage is not push_scan" do
+      project = project(Ecto.UUID.generate())
+      node = node_with_snapshot(project, %{"README.md" => "# Clean\n"})
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected",
+          details: %{stage: :approval_integrity, patterns: [:github_token]}
+        })
+
+      assert %{checked: 0, resolved: 0, kept: 0} = NodeScans.recheck_open_incidents()
+      assert Repo.get!(Incident, incident.id).status == :open
+    end
+
     test "ignores non-push-scan and non-node incidents" do
       project = project(Ecto.UUID.generate())
 

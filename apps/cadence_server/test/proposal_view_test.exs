@@ -4,7 +4,6 @@ defmodule Cadence.Server.ProposalViewTest do
   import Cadence.ServerFixtures
 
   alias Cadence.Server.{Incidents, Portfolio, ProposalCache, ProposalView, Repo}
-  alias Cadence.Shared.Project
 
   @token Cadence.ServerFixtures.github_token()
 
@@ -434,6 +433,170 @@ defmodule Cadence.Server.ProposalViewTest do
       assert {:ok, narrowed_key} = ProposalView.result_cache_key(project, proposal)
 
       refute default_key == narrowed_key
+    end
+  end
+
+  describe "review_diffs/3" do
+    test "returns bounded line-level diffs with line numbers", %{
+      owner: owner,
+      project: project
+    } do
+      parent =
+        node_with_snapshot(project, %{
+          "app.txt" => "a\nb\nc\n",
+          "gone.txt" => "bye\n",
+          "keep.txt" => "same\n"
+        })
+
+      result =
+        snapshot_tree(project, %{
+          "app.txt" => "a\nx\nc\n",
+          "keep.txt" => "same\n",
+          "new.txt" => "one\ntwo\n"
+        })
+
+      proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      assert {:ok, payload} = ProposalView.review_diffs(project, proposal)
+      assert payload.hidden_count == 0
+      refute payload.truncated?
+      assert payload.summary == %{added: 1, modified: 1, deleted: 1}
+
+      files = Map.new(payload.files, &{&1.path, &1})
+      assert Map.keys(files) |> Enum.sort() == ["app.txt", "gone.txt", "new.txt"]
+
+      app = files["app.txt"]
+      assert app.status == :modified
+      refute app.binary
+      refute app.truncated
+
+      assert Enum.map(app.lines, &{&1.kind, &1.text, &1.old_line, &1.new_line}) == [
+               {:ctx, "a", 1, 1},
+               {:del, "b", 2, nil},
+               {:add, "x", nil, 2},
+               {:ctx, "c", 3, 3}
+             ]
+
+      assert Enum.map(files["new.txt"].lines, &{&1.kind, &1.new_line}) == [
+               {:add, 1},
+               {:add, 2}
+             ]
+
+      assert Enum.map(files["gone.txt"].lines, &{&1.kind, &1.old_line}) == [{:del, 1}]
+    end
+
+    test "filters sensitive paths without leaking their content", %{
+      owner: owner,
+      project: project
+    } do
+      parent = node_with_snapshot(project, %{"notes.txt" => "one\n"})
+
+      result =
+        snapshot_tree(project, %{
+          "notes.txt" => "two\n",
+          ".env" => "TOP_SECRET_VALUE_123\n"
+        })
+
+      proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      assert {:ok, payload} = ProposalView.review_diffs(project, proposal)
+      assert payload.hidden_count == 1
+      assert Enum.map(payload.files, & &1.path) == ["notes.txt"]
+      refute inspect(payload) =~ "TOP_SECRET_VALUE_123"
+    end
+
+    test "returns :quarantined without content for a visible secret", %{
+      owner: owner,
+      project: project
+    } do
+      parent = node_with_snapshot(project, %{"config.txt" => "token: none\n"})
+
+      result =
+        snapshot_tree(project, %{
+          "config.txt" => "token: #{Cadence.ServerFixtures.github_token()}\n"
+        })
+
+      proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      assert ProposalView.review_diffs(project, proposal) == {:error, :quarantined}
+      assert ProposalCache.size() == 0
+    end
+
+    test "redacts a secret removed from the parent side of a diff", %{
+      owner: owner,
+      project: project
+    } do
+      token = Cadence.ServerFixtures.github_token()
+      parent = node_with_snapshot(project, %{"config.txt" => "token: #{token}\nkeep\n"})
+      result = snapshot_tree(project, %{"config.txt" => "token: none\nkeep\n"})
+      proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      assert {:ok, payload} = ProposalView.review_diffs(project, proposal)
+      [file] = payload.files
+      assert file.path == "config.txt"
+      assert file.redacted?
+      refute inspect(payload) =~ token
+      assert Enum.any?(file.lines, &(&1.text =~ "[REDACTED]"))
+    end
+
+    test "respects retroactive ignore patterns", %{owner: owner, project: project} do
+      project = %{project | ignore_patterns: ["*.db*"]}
+
+      parent = node_with_snapshot(project, %{"notes.txt" => "one\n", "old.db" => "v1\n"})
+      result = snapshot_tree(project, %{"notes.txt" => "two\n", "old.db" => "v2\n"})
+      proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      assert {:ok, payload} = ProposalView.review_diffs(project, proposal)
+      assert payload.hidden_count == 0
+      assert Enum.map(payload.files, & &1.path) == ["notes.txt"]
+    end
+
+    test "returns :none for promotions and errors for unreadable or oversized results", %{
+      owner: owner,
+      project: project
+    } do
+      node = node_with_snapshot(project, %{"a.txt" => "a\n"})
+      promotion = promotion_proposal(project, owner, node)
+      assert ProposalView.review_diffs(project, promotion) == :none
+
+      missing =
+        meld_proposal(
+          project,
+          owner,
+          [node, node_with_snapshot(project, %{})],
+          snapshot_tree(project, %{"a.txt" => "b\n"}),
+          %{meld_commit_sha: String.duplicate("0", 40)}
+        )
+
+      assert ProposalView.review_diffs(project, missing) == {:error, :missing_objects}
+
+      big =
+        meld_proposal(
+          project,
+          owner,
+          [node, node_with_snapshot(project, %{})],
+          snapshot_tree(project, %{"big.txt" => String.duplicate("hello ", 100)})
+        )
+
+      restore_env(:scan_max_bytes)
+      Application.put_env(:cadence_server, :scan_max_bytes, 10)
+      assert ProposalView.review_diffs(project, big) == {:error, :too_large}
+    end
+
+    test "marks oversized or binary files truncated without diffing them", %{
+      owner: owner,
+      project: project
+    } do
+      parent = node_with_snapshot(project, %{"a.txt" => "one\n"})
+      result = snapshot_tree(project, %{"a.txt" => "two\n", "bin.dat" => <<1, 0, 2>>})
+      proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      assert {:ok, payload} = ProposalView.review_diffs(project, proposal, max_bytes: 1)
+      files = Map.new(payload.files, &{&1.path, &1})
+      assert files["a.txt"].truncated
+      assert files["a.txt"].lines == []
+      assert files["bin.dat"].binary
+      assert files["bin.dat"].lines == []
     end
   end
 
