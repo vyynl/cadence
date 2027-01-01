@@ -84,6 +84,10 @@ defmodule Cadence.Server.StorageRepackTimeoutTest do
 
     parent = self()
 
+    fast_packer = fn _store, objects ->
+      {:ok, %{name: "timeout-test.pack", objects: length(objects), bytes: 0}}
+    end
+
     runner = fn id ->
       if id == first do
         Storage.run(id,
@@ -98,18 +102,19 @@ defmodule Cadence.Server.StorageRepackTimeoutTest do
           end
         )
       else
-        send(parent, {:done, id, Storage.run(id)})
+        # The repo timeout still applies to this project; keep its pack write
+        # deterministic so slow CI fsyncs cannot turn the kill test into a
+        # timing test for the second project.
+        send(parent, {:done, id, Storage.run(id, packer: fast_packer)})
       end
     end
 
     start_supervised!({
       Repacker,
-      # Generous enough that the second project's real pack write (fsyncs,
-      # verify reads) completes even on a slow host.
       name: :repack_timeout_test,
       interval_ms: 0,
       cooldown_ms: 60_000,
-      timeout_ms: 300,
+      timeout_ms: 1_000,
       runner: runner
     })
 
@@ -117,9 +122,8 @@ defmodule Cadence.Server.StorageRepackTimeoutTest do
     Repacker.schedule(second, server: :repack_timeout_test)
 
     assert_receive {:packing, ^first}, 5_000
-    # The second project's real pack write can take several seconds on a busy
-    # CI runner; the repacker timeout is what the test is proving, not this
-    # filesystem latency.
+    # The second project's run must complete after the first is killed at the
+    # timeout.
     assert_receive {:done, ^second, {:ok, %{packed_objects: 1}}}, 10_000
 
     # The worker's kill released the first project's lock, so it can run again.
