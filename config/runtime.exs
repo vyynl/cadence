@@ -75,7 +75,7 @@ if config_env() != :test do
     sync_ca_file: System.get_env("CAD_SYNC_CA_FILE"),
     sync_verify_tls: System.get_env("CAD_SYNC_VERIFY_TLS", "true") == "true",
     sync_request_timeout_ms:
-      String.to_integer(System.get_env("CAD_SYNC_REQUEST_TIMEOUT_MS", "5000")),
+      String.to_integer(System.get_env("CAD_SYNC_REQUEST_TIMEOUT_MS", "120000")),
     sync_union_timeout_ms:
       String.to_integer(System.get_env("CAD_SYNC_UNION_TIMEOUT_MS", "180000")),
     sync_interval_ms: String.to_integer(System.get_env("CAD_SYNC_INTERVAL_MS", "30000")),

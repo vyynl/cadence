@@ -172,6 +172,9 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- Background sync requests now default to a 120 s timeout (previously 5 s), so
+  initial history imports pushing large batches (up to 32 MiB) no longer time
+  out on the client while the server is still uploading/processing them.
 - Syncing imported Git history no longer returns HTTP 500 when a commit message
   exceeds 255 characters; server `nodes.message` is now unbounded `text`
   (`20261231008000_widen_node_message_to_text`).

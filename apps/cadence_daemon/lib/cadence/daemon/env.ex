@@ -116,10 +116,16 @@ defmodule Cadence.Daemon.Env do
     end
   end
 
-  @doc "Background HTTP request timeout in milliseconds."
+  @doc """
+  Background HTTP request timeout in milliseconds.
+
+  Defaults to 120 s so a large push/object-upload batch (up to
+  `CAD_SYNC_PUSH_MAX_BYTES`, 32 MiB) can upload and be processed without the
+  client abandoning a request the server is still handling.
+  """
   @spec sync_request_timeout_ms() :: pos_integer()
   def sync_request_timeout_ms do
-    Application.get_env(:cadence_daemon, :sync_request_timeout_ms, 5_000)
+    Application.get_env(:cadence_daemon, :sync_request_timeout_ms, 120_000)
   end
 
   @doc """
