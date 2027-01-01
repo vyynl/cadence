@@ -25,7 +25,7 @@ defmodule Cadence.Daemon.Sync do
   }
 
   alias Cadence.Shared.{GitStore, Membership, Node, Project, UUID}
-  alias Cadence.Shared.Sync.{NodeCodec, PushPreferences}
+  alias Cadence.Shared.Sync.{NodeCodec, PushPreferences, UploadObjectChunk}
 
   @permanent_statuses [400, 409, 422]
   @config_statuses [401, 403, 404, 413]
@@ -414,9 +414,13 @@ defmodule Cadence.Daemon.Sync do
     end
   end
 
-  defp do_push_pending(project_id), do: do_push_pending(project_id, MapSet.new())
+  @upload_batch_base 512
+  @chunk_envelope_bytes 384
 
-  defp do_push_pending(project_id, known_present) do
+  defp do_push_pending(project_id),
+    do: do_push_pending(project_id, MapSet.new(), Env.sync_push_max_bytes())
+
+  defp do_push_pending(project_id, known_present, max_bytes) do
     batch = SyncLedger.pushable(project_id, nil, Env.sync_push_limit())
 
     case batch do
@@ -424,17 +428,20 @@ defmodule Cadence.Daemon.Sync do
         :ok
 
       nodes ->
-        case select_clump(project_id, nodes, known_present) do
+        case select_clump(project_id, nodes, known_present, max_bytes) do
           {:ok, entries} ->
-            push_clump(project_id, entries, known_present)
+            push_clump(project_id, entries, known_present, max_bytes)
+
+          {:oversized, entry} ->
+            push_oversized(project_id, entry, known_present, max_bytes, [])
 
           {:error, reason} ->
-            handle_push_error(project_id, nodes, reason, known_present)
+            handle_push_error(project_id, nodes, reason, known_present, max_bytes)
         end
     end
   end
 
-  defp push_clump(project_id, entries, known_present) do
+  defp push_clump(project_id, entries, known_present, max_bytes) do
     nodes = Enum.map(entries, & &1.node)
     clump_shas = entries |> Enum.flat_map(& &1.shas) |> MapSet.new()
 
@@ -443,14 +450,314 @@ defmodule Cadence.Daemon.Sync do
         fail_batch(project_id, nodes, :no_progress)
 
       {:ok, _pushed} ->
-        do_push_pending(project_id, MapSet.union(known_present, clump_shas))
+        do_push_pending(project_id, MapSet.union(known_present, clump_shas), max_bytes)
+
+      {:error, {:http, 413, _body} = reason} when length(entries) > 1 ->
+        case shrink_budget(max_bytes, clump_bytes(entries)) do
+          nil ->
+            handle_push_error(project_id, nodes, reason, known_present, max_bytes)
+
+          new_max ->
+            Logger.warning(
+              "sync push for project #{project_id} was rejected as too large; " <>
+                "retrying with a #{new_max}-byte batch budget"
+            )
+
+            do_push_pending(project_id, known_present, new_max)
+        end
+
+      {:error, {:http, 413, _body}} ->
+        [entry] = entries
+        push_oversized(project_id, entry, known_present, max_bytes, force_chunk: true)
 
       {:error, reason} ->
-        handle_push_error(project_id, nodes, reason, known_present)
+        handle_push_error(project_id, nodes, reason, known_present, max_bytes)
     end
   end
 
-  defp handle_push_error(project_id, nodes, reason, known_present) do
+  defp push_oversized(project_id, entry, known_present, max_bytes, opts) do
+    node = entry.node
+    ignore_present? = Keyword.get(opts, :ignore_present, false)
+
+    present =
+      if ignore_present?, do: MapSet.new(), else: present_objects(project_id, [entry])
+
+    missing = Enum.reject(entry.objects, &MapSet.member?(present, &1.sha))
+    force_chunk? = Keyword.get(opts, :force_chunk, false)
+    all_shas = MapSet.new(entry.shas)
+
+    cond do
+      missing == [] ->
+        push_oversized_metadata(project_id, entry, all_shas, known_present, max_bytes, opts)
+
+      not force_chunk? and encoded_entry_bytes(node, missing) <= max_bytes ->
+        push_filtered_single(
+          project_id,
+          entry,
+          node,
+          missing,
+          all_shas,
+          known_present,
+          max_bytes
+        )
+
+      true ->
+        upload_existing_objects(
+          project_id,
+          entry,
+          node,
+          missing,
+          all_shas,
+          known_present,
+          max_bytes,
+          opts
+        )
+    end
+  end
+
+  defp push_filtered_single(
+         project_id,
+         entry,
+         node,
+         missing,
+         all_shas,
+         known_present,
+         max_bytes
+       ) do
+    single_entry = %{node: node, objects: missing, shas: Enum.map(missing, & &1.sha)}
+
+    case push_encoded([node], [single_entry], MapSet.new(), false) do
+      {:ok, _count} ->
+        do_push_pending(project_id, MapSet.union(known_present, all_shas), max_bytes)
+
+      {:error, {:http, 413, _body}} ->
+        push_oversized(project_id, %{entry | objects: missing}, known_present, max_bytes,
+          force_chunk: true
+        )
+
+      {:error, {:http, 422, _body} = reason} ->
+        if length(missing) < length(entry.objects) do
+          retry_unfiltered_single(project_id, entry, node, all_shas, known_present, max_bytes)
+        else
+          handle_push_error(project_id, [node], reason, known_present, max_bytes)
+        end
+
+      {:error, reason} ->
+        handle_push_error(project_id, [node], reason, known_present, max_bytes)
+    end
+  end
+
+  defp retry_unfiltered_single(project_id, entry, node, all_shas, known_present, max_bytes) do
+    case push_encoded([node], [entry], MapSet.new(), false) do
+      {:ok, _count} ->
+        do_push_pending(project_id, MapSet.union(known_present, all_shas), max_bytes)
+
+      {:error, {:http, 413, _body}} ->
+        push_oversized(project_id, entry, known_present, max_bytes,
+          force_chunk: true,
+          ignore_present: true
+        )
+
+      {:error, reason} ->
+        handle_push_error(project_id, [node], reason, known_present, max_bytes)
+    end
+  end
+
+  defp upload_existing_objects(
+         project_id,
+         entry,
+         node,
+         missing,
+         all_shas,
+         known_present,
+         max_bytes,
+         opts
+       ) do
+    case upload_node_objects(project_id, missing, max_bytes) do
+      {:ok, effective_max} ->
+        push_oversized_metadata(
+          project_id,
+          entry,
+          all_shas,
+          known_present,
+          effective_max,
+          opts
+        )
+
+      {:error, reason} ->
+        handle_push_error(project_id, [node], reason, known_present, max_bytes)
+    end
+  end
+
+  defp push_oversized_metadata(project_id, entry, all_shas, known_present, max_bytes, opts) do
+    node = entry.node
+    empty_entry = %{node: node, objects: [], shas: []}
+
+    case push_encoded([node], [empty_entry], MapSet.new(), false) do
+      {:ok, _count} ->
+        do_push_pending(project_id, MapSet.union(known_present, all_shas), max_bytes)
+
+      {:error, {:http, 422, %{"error" => "commit object missing from push"}} = reason} ->
+        if entry.objects != [] and not Keyword.get(opts, :ignore_present, false) do
+          push_oversized(project_id, entry, known_present, max_bytes,
+            force_chunk: true,
+            ignore_present: true
+          )
+        else
+          handle_push_error(project_id, [node], reason, known_present, max_bytes)
+        end
+
+      {:error, reason} ->
+        handle_push_error(project_id, [node], reason, known_present, max_bytes)
+    end
+  end
+
+  defp upload_node_objects(project_id, objects, max_bytes) do
+    do_upload_objects(project_id, objects, max_bytes)
+  end
+
+  defp do_upload_objects(_project_id, [], max_bytes), do: {:ok, max_bytes}
+
+  defp do_upload_objects(project_id, objects, max_bytes) do
+    case next_upload_batch(objects, max_bytes) do
+      {:batch, batch, rest} ->
+        case SyncClient.upload_objects(project_id, NodeCodec.encode_objects(batch)) do
+          {:ok, _response} ->
+            do_upload_objects(project_id, rest, max_bytes)
+
+          {:error, {:http, 413, _body} = reason} when length(batch) > 1 ->
+            case shrink_budget(max_bytes, upload_batch_bytes(batch)) do
+              nil ->
+                {:error, reason}
+
+              new_max ->
+                Logger.warning(
+                  "sync object upload for project #{project_id} was rejected as too large; " <>
+                    "retrying with a #{new_max}-byte batch budget"
+                )
+
+                do_upload_objects(project_id, objects, new_max)
+            end
+
+          {:error, {:http, 413, _body}} ->
+            [object] = batch
+            upload_chunked_object(project_id, object, max_bytes, rest)
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+
+      {:oversized, object, rest} ->
+        upload_chunked_object(project_id, object, max_bytes, rest)
+    end
+  end
+
+  defp next_upload_batch([_ | _] = objects, max_bytes) do
+    collect_upload_batch(objects, max_bytes, @upload_batch_base, [])
+  end
+
+  defp collect_upload_batch([], _max_bytes, _bytes, acc) do
+    {:batch, Enum.reverse(acc), []}
+  end
+
+  defp collect_upload_batch([object | rest] = all, max_bytes, bytes, acc) do
+    size = encoded_object_bytes(object)
+
+    cond do
+      acc == [] and @upload_batch_base + size > max_bytes ->
+        {:oversized, object, rest}
+
+      acc != [] and bytes + size > max_bytes ->
+        {:batch, Enum.reverse(acc), all}
+
+      true ->
+        collect_upload_batch(rest, max_bytes, bytes + size, [object | acc])
+    end
+  end
+
+  defp upload_chunked_object(project_id, object, max_bytes, rest) do
+    case do_upload_chunked_object(project_id, object, max_bytes) do
+      {:ok, effective_max} -> do_upload_objects(project_id, rest, effective_max)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp do_upload_chunked_object(project_id, object, max_bytes) do
+    chunk_size = raw_chunk_bytes(max_bytes)
+
+    if chunk_size < 1 do
+      {:error, {:http, 413, %{"error" => "object upload budget is too small"}}}
+    else
+      total = total_chunks(object.data, chunk_size)
+      upload_id = random_upload_id()
+
+      Enum.reduce_while(0..(total - 1), :ok, fn index, :ok ->
+        chunk = chunk_slice(object.data, chunk_size, index)
+
+        payload = %UploadObjectChunk{
+          project_id: project_id,
+          upload_id: upload_id,
+          sha: object.sha,
+          type: Atom.to_string(object.type),
+          index: index,
+          total: total,
+          data: Base.encode64(chunk)
+        }
+
+        case SyncClient.upload_object_chunk(payload) do
+          {:ok, _response} -> {:cont, :ok}
+          {:error, reason} -> {:halt, {:error, reason}}
+        end
+      end)
+      |> case do
+        :ok ->
+          {:ok, max_bytes}
+
+        {:error, {:http, 413, _body} = reason} ->
+          if max_bytes > @chunk_envelope_bytes + 4 do
+            new_max = max(div(max_bytes, 2), @chunk_envelope_bytes + 4)
+
+            if new_max < max_bytes do
+              Logger.warning(
+                "sync object upload for project #{project_id} was rejected as too large; " <>
+                  "retrying with a #{new_max}-byte budget"
+              )
+
+              do_upload_chunked_object(project_id, object, new_max)
+            else
+              {:error, reason}
+            end
+          else
+            {:error, reason}
+          end
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  defp raw_chunk_bytes(max_bytes) do
+    available = max_bytes - @chunk_envelope_bytes
+    if available < 4, do: 0, else: div(available, 4) * 3
+  end
+
+  defp total_chunks(data, _chunk_size) when byte_size(data) == 0, do: 1
+
+  defp total_chunks(data, chunk_size) do
+    div(byte_size(data) + chunk_size - 1, chunk_size)
+  end
+
+  defp chunk_slice(data, chunk_size, index) do
+    offset = index * chunk_size
+    binary_part(data, offset, min(chunk_size, byte_size(data) - offset))
+  end
+
+  defp random_upload_id do
+    :crypto.strong_rand_bytes(16) |> Base.encode16(case: :lower)
+  end
+
+  defp handle_push_error(project_id, nodes, reason, known_present, max_bytes) do
     case failed_node(nodes, reason) do
       nil ->
         fail_batch(project_id, nodes, reason)
@@ -462,7 +769,7 @@ defmodule Cadence.Daemon.Sync do
               "sync isolated node #{node.id} for project #{project_id}: #{inspect(reason)}"
             )
 
-            do_push_pending(project_id, known_present)
+            do_push_pending(project_id, known_present, max_bytes)
 
           {:error, error} ->
             {:error, error}
@@ -480,14 +787,14 @@ defmodule Cadence.Daemon.Sync do
 
   defp failed_node(_nodes, _reason), do: nil
 
-  # Picks a parents-first prefix of `nodes` whose encoded entries fit under
-  # `CAD_SYNC_PUSH_MAX_BYTES`. Objects known to be present (from the server or
-  # an earlier clump in this pass) and objects already included for an earlier
+  # Picks a parents-first prefix of `nodes` whose encoded entries fit under the
+  # current byte budget. Objects known to be present (from the server or an
+  # earlier clump in this pass) and objects already included for an earlier
   # node in the clump are omitted, so shared snapshot blobs are sent once. A
-  # single node over budget is still sent alone.
-  defp select_clump(project_id, nodes, known_present) do
+  # single node over budget is handed to the chunked upload path instead of
+  # being forced into one oversized request.
+  defp select_clump(project_id, nodes, known_present, max_bytes) do
     with {:ok, git} <- NodeStore.open(project_id) do
-      max_bytes = Env.sync_push_max_bytes()
       collect_clump(git, nodes, project_id, known_present, max_bytes, [], 0)
     end
   end
@@ -505,12 +812,12 @@ defmodule Cadence.Daemon.Sync do
 
         cond do
           entries == [] and size > max_bytes ->
-            Logger.warning(
+            Logger.debug(fn ->
               "sync node #{node.id} for project #{project_id} exceeds the " <>
-                "#{max_bytes}-byte push budget; sending it alone"
-            )
+                "#{max_bytes}-byte push budget; uploading objects in chunks"
+            end)
 
-            {:ok, [entry]}
+            {:oversized, entry}
 
           entries != [] and bytes + size > max_bytes ->
             {:ok, Enum.reverse(entries)}
@@ -532,6 +839,33 @@ defmodule Cadence.Daemon.Sync do
     Enum.reduce(objects, base, fn %{data: data}, acc ->
       acc + 4 * div(byte_size(data) + 2, 3) + 96
     end)
+  end
+
+  defp encoded_object_bytes(%{data: data}) do
+    4 * div(byte_size(data) + 2, 3) + 128
+  end
+
+  defp upload_batch_bytes(batch) do
+    Enum.reduce(batch, @upload_batch_base, fn object, acc ->
+      acc + encoded_object_bytes(object)
+    end)
+  end
+
+  defp clump_bytes(entries) do
+    Enum.reduce(entries, 0, fn entry, acc ->
+      acc + encoded_entry_bytes(entry.node, entry.objects)
+    end)
+  end
+
+  defp shrink_budget(max_bytes, current_bytes) do
+    candidate =
+      if current_bytes > 0 and current_bytes < max_bytes do
+        max(div(current_bytes, 2), 1)
+      else
+        div(max_bytes, 2)
+      end
+
+    if candidate >= 1 and candidate < max_bytes, do: candidate, else: nil
   end
 
   defp push_batch(project_id, entries) do

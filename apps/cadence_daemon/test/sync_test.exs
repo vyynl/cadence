@@ -355,15 +355,16 @@ defmodule Cadence.Daemon.SyncTest do
       assert occurrences == 1
     end
 
-    test "sends a single node larger than the budget alone", %{
+    test "uploads an oversized single node in chunks and pushes metadata-only", %{
       project: project,
       work_dir: work_dir,
       git_dir: git_dir,
       server: server
     } do
-      Application.put_env(:cadence_daemon, :sync_push_max_bytes, 100)
+      Application.put_env(:cadence_daemon, :sync_push_max_bytes, 2_000)
       queue = start_queue(project, work_dir, git_dir)
-      {:ok, node} = commit(queue, work_dir, "oversized budget")
+      content = String.duplicate("x", 4_096)
+      {:ok, node} = commit_content(queue, work_dir, "oversized budget", content)
       assert eventually(fn -> pending?(project.id, node.id) end)
 
       configure_sync()
@@ -372,9 +373,117 @@ defmodule Cadence.Daemon.SyncTest do
 
       assert SyncLedger.pending(project.id) == []
       assert TestSyncServer.push_batches(server) == [[node.id]]
+      assert TestSyncServer.upload_calls(server) > 0
+      assert TestSyncServer.upload_chunks(server) > 0
+      assert Enum.all?(TestSyncServer.upload_sizes(server), &(&1 <= 2_000))
+
+      [wire] = TestSyncServer.nodes(server)
+      assert wire["id"] == node.id
+      assert wire["git_objects"] == []
     end
 
-    test "a 413 uses the short configuration backoff", %{
+    test "shrinks a rejected push clump and retries within the pass", %{
+      project: project,
+      work_dir: work_dir,
+      git_dir: git_dir,
+      server: server
+    } do
+      Application.put_env(:cadence_daemon, :sync_push_max_bytes, 6_000)
+      queue = start_queue(project, work_dir, git_dir)
+      {:ok, first} = commit_content(queue, work_dir, "first", String.duplicate("a", 1_200))
+      {:ok, second} = commit_content(queue, work_dir, "second", String.duplicate("b", 1_200))
+
+      Enum.each([first, second], fn node ->
+        assert eventually(fn -> pending?(project.id, node.id) end)
+      end)
+
+      configure_sync()
+      assert :ok = Sync.ensure_project(project.id)
+      TestSyncServer.fail_next_push(server, 413, %{"error" => "Content Too Large"})
+
+      assert :ok = Sync.push_pending(project.id)
+      assert SyncLedger.pending(project.id) == []
+
+      assert Enum.sort(Enum.map(TestSyncServer.nodes(server), & &1["id"])) ==
+               Enum.sort([first.id, second.id])
+
+      assert length(TestSyncServer.push_batches(server)) >= 2
+      assert Enum.all?(TestSyncServer.push_sizes(server), &(&1 <= 6_000))
+    end
+
+    test "shrinks chunk uploads on 413 within the pass", %{
+      project: project,
+      work_dir: work_dir,
+      git_dir: git_dir,
+      server: server
+    } do
+      Application.put_env(:cadence_daemon, :sync_push_max_bytes, 3_000)
+      queue = start_queue(project, work_dir, git_dir)
+      content = String.duplicate("y", 4_000)
+      {:ok, node} = commit_content(queue, work_dir, "chunked cap", content)
+      assert eventually(fn -> pending?(project.id, node.id) end)
+
+      configure_sync()
+      assert :ok = Sync.ensure_project(project.id)
+      TestSyncServer.set_upload_limit(server, 2_000)
+
+      assert :ok = Sync.push_pending(project.id)
+      assert SyncLedger.pending(project.id) == []
+      assert [%{"id" => node_id}] = TestSyncServer.nodes(server)
+      assert node_id == node.id
+      assert TestSyncServer.upload_chunks(server) > 1
+
+      # The failed chunk is the one over the fake cap; every retry fits under it.
+      assert [first, rejected | rest] = TestSyncServer.upload_sizes(server)
+      assert first <= 2_000
+      assert rejected > 2_000
+      assert Enum.all?(rest, &(&1 <= 2_000))
+    end
+
+    test "retries a stale empty metadata push with all objects", %{
+      project: project,
+      work_dir: work_dir,
+      git_dir: git_dir,
+      server: server
+    } do
+      Application.put_env(:cadence_daemon, :sync_push_max_bytes, 2_000)
+      queue = start_queue(project, work_dir, git_dir)
+      content = String.duplicate("z", 4_000)
+      {:ok, node} = commit_content(queue, work_dir, "stale handshake", content)
+      assert eventually(fn -> pending?(project.id, node.id) end)
+
+      configure_sync()
+      assert :ok = Sync.ensure_project(project.id)
+      TestSyncServer.reject_empty_push_once(server)
+
+      assert :ok = Sync.push_pending(project.id)
+      assert SyncLedger.pending(project.id) == []
+      assert [%{"id" => node_id}] = TestSyncServer.nodes(server)
+      assert node_id == node.id
+      assert TestSyncServer.push_batches(server) == [[node.id], [node.id]]
+    end
+
+    test "retries a single-node 413 through chunked upload", %{
+      project: project,
+      work_dir: work_dir,
+      git_dir: git_dir,
+      server: server
+    } do
+      queue = start_queue(project, work_dir, git_dir)
+      {:ok, node} = commit(queue, work_dir, "retry as chunks")
+      assert eventually(fn -> pending?(project.id, node.id) end)
+
+      configure_sync()
+      assert :ok = Sync.ensure_project(project.id)
+      TestSyncServer.fail_next_push(server, 413, %{"error" => "request entity too large"})
+
+      assert :ok = Sync.push_pending(project.id)
+      assert SyncLedger.pending(project.id) == []
+      assert TestSyncServer.push_batches(server) == [[node.id], [node.id]]
+      assert TestSyncServer.upload_calls(server) > 0
+    end
+
+    test "a repeated 413 uses the short configuration backoff", %{
       project: project,
       work_dir: work_dir,
       git_dir: git_dir,
@@ -386,7 +495,8 @@ defmodule Cadence.Daemon.SyncTest do
 
       configure_sync()
       assert :ok = Sync.ensure_project(project.id)
-      TestSyncServer.fail_next_push(server, 413, %{"error" => "request entity too large"})
+
+      TestSyncServer.fail_next_push(server, 413, %{"error" => "request entity too large"}, 2)
 
       assert {:error, {:http, 413, _body}} = Sync.push_pending(project.id)
 

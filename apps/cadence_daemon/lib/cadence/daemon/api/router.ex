@@ -17,6 +17,7 @@ defmodule Cadence.Daemon.API.Router do
     Projects,
     Session,
     Sync,
+    SyncLedger,
     UnionProposal,
     Unions
   }
@@ -100,6 +101,19 @@ defmodule Cadence.Daemon.API.Router do
               send_json(conn, 404, %{error: "commit not found"})
           end
       end
+    end
+  end
+
+  post "/sync/retry" do
+    case sync_retry(conn.body_params) do
+      {:ok, count} ->
+        send_json(conn, 200, %{reset: count})
+
+      {:error, :invalid_payload} ->
+        send_json(conn, 400, %{error: "invalid project_id"})
+
+      {:error, :not_found} ->
+        send_json(conn, 404, %{error: "project not found"})
     end
   end
 
@@ -230,6 +244,24 @@ defmodule Cadence.Daemon.API.Router do
   end
 
   defp switch_node(_), do: {:error, :no_project}
+
+  defp sync_retry(%{"project_id" => project_id}) do
+    case UUID.cast(project_id) do
+      :error ->
+        {:error, :invalid_payload}
+
+      {:ok, project_id} ->
+        if Projects.get_project(project_id) do
+          SyncLedger.reset_failures(project_id)
+        else
+          {:error, :not_found}
+        end
+    end
+  end
+
+  defp sync_retry(_body) do
+    SyncLedger.reset_failures(nil)
+  end
 
   defp docs_sync(%{"project_id" => project_id} = body) when is_binary(project_id) do
     node_id = body["node_id"]

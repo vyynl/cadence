@@ -84,6 +84,23 @@ paths** inside and outside the container. SQLite stores absolute `git_dir` and
 `work_dir` paths; a different mount target yields `eacces` on boot or
 `project not found` on sync.
 
+## Daemon logs `413 Content Too Large` or `422 invalid git objects`
+
+`413` means a sync request body exceeded the server's `CAD_SYNC_MAX_BODY_BYTES`
+or a reverse-proxy cap (Cloudflare also caps request bodies). The daemon
+shrinks push/upload batches and chunks oversized nodes automatically; if a
+request still fails, check the server build/env and proxy cap, and set
+`CAD_SYNC_PUSH_MAX_BYTES` below the smallest one. `422 invalid git objects` on
+an imported repository usually means an unsupported tree entry; update both
+server and daemon. After fixing either side, clear the isolated nodes' backoff:
+
+```bash
+curl --unix-socket ~/.local/state/cadence/daemon.sock \
+  -H 'content-type: application/json' -d '{}' http://localhost/sync/retry
+```
+
+Pass `{"project_id":"<uuid>"}` to reset only one project.
+
 ## Daemon logs `Unknown CA` or gets a `403`
 
 The sync channel logs `TLS :client: ... Unknown CA` every few seconds while the

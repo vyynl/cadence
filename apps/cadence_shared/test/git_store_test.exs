@@ -208,6 +208,29 @@ defmodule Cadence.Shared.GitStoreTest do
       sha = GitStore.build_tree(repo, path)
       assert [%{name: "a.txt"}] = GitStore.read_tree(repo, sha)
     end
+
+    test "skips ignored basename glob patterns at any depth", %{dir: dir, repo: repo} do
+      path = Path.join(dir, "src")
+      File.mkdir_p!(Path.join(path, "nested"))
+      File.mkdir_p!(Path.join(path, "backups"))
+      File.write!(Path.join(path, "a.txt"), "top\n")
+      File.write!(Path.join(path, "nested/b.txt"), "nested\n")
+      File.write!(Path.join(path, "mise_dev.db"), "db")
+      File.write!(Path.join(path, "nested/mise_test.db-wal"), "wal")
+      File.write!(Path.join(path, "erl_crash.dump"), "dump")
+      File.write!(Path.join(path, "backups/old.db"), "backup")
+      File.mkdir_p!(Path.join(path, ".docker-bins"))
+      File.write!(Path.join(path, ".docker-bins/tool"), "big")
+
+      sha =
+        GitStore.build_tree(repo, path,
+          ignore: ["*.db*", "erl_crash.dump", "backups", ".docker-bins"]
+        )
+
+      assert [%{name: "a.txt"}, %{name: "nested"}] = GitStore.read_tree(repo, sha)
+      nested = Enum.find(GitStore.read_tree(repo, sha), &(&1.name == "nested"))
+      assert [%{name: "b.txt"}] = GitStore.read_tree(repo, nested.ref)
+    end
   end
 
   describe "commit" do
@@ -497,6 +520,23 @@ defmodule Cadence.Shared.GitStoreTest do
         GitStore.diff_trees(repo, String.duplicate("0", 40), new_tree)
       end
     end
+
+    test "ignores submodule gitlinks in tree diffs", %{repo: repo} do
+      blob = GitStore.write_blob(repo, "hello\n")
+
+      tree =
+        GitStore.write_tree(repo, [
+          %{name: "a.txt", mode: "100644", type: :blob, ref: blob},
+          %{
+            name: "vendor",
+            mode: "160000",
+            type: :commit,
+            ref: String.duplicate("a", 40)
+          }
+        ])
+
+      assert [%{path: "a.txt", status: :added}] = GitStore.diff_trees(repo, nil, tree)
+    end
   end
 
   describe "object transfer" do
@@ -568,6 +608,54 @@ defmodule Cadence.Shared.GitStoreTest do
       target = GitStore.init(Path.join(dir, "target"), bare: true)
       assert :ok = GitStore.import_objects(target, objects)
       assert :ok = GitStore.import_objects(target, objects)
+    end
+
+    test "import_objects/2 accepts executable, symlink, and gitlink tree entries", %{
+      dir: dir,
+      repo: repo
+    } do
+      script = GitStore.write_blob(repo, "#!/bin/sh\necho hi\n")
+      target = GitStore.write_blob(repo, "a.txt")
+      gitlink = String.duplicate("a", 40)
+
+      tree =
+        GitStore.write_tree(repo, [
+          %{name: "run.sh", mode: "100755", type: :blob, ref: script},
+          %{name: "link", mode: "120000", type: :blob, ref: target},
+          %{name: "vendor", mode: "160000", type: :commit, ref: gitlink}
+        ])
+
+      commit = GitStore.write_commit(repo, tree, [], %{name: "a", email: "a@b"}, "modes")
+      assert {:ok, objects} = GitStore.objects_from(repo, commit)
+      refute Enum.any?(objects, &(&1.sha == gitlink))
+
+      imported = GitStore.init(Path.join(dir, "modes-target"), bare: true)
+      assert :ok = GitStore.import_objects(imported, objects)
+
+      entries = GitStore.read_tree(imported, tree) |> Map.new(&{&1.name, &1})
+      assert %{mode: "100755", type: :blob, ref: ^script} = entries["run.sh"]
+      assert %{mode: "120000", type: :blob, ref: ^target} = entries["link"]
+      assert %{mode: "160000", type: :commit, ref: ^gitlink} = entries["vendor"]
+      assert {:ok, "#!/bin/sh\necho hi\n"} = GitStore.read_path(imported, commit, "run.sh")
+
+      dest = Path.join(dir, "modes-checkout")
+      assert :ok = GitStore.checkout(imported, commit, dest)
+      assert File.read!(Path.join(dest, "run.sh")) == "#!/bin/sh\necho hi\n"
+      refute File.exists?(Path.join(dest, "vendor"))
+    end
+
+    test "import_objects/2 rejects unsupported tree modes", %{repo: repo} do
+      blob = GitStore.write_blob(repo, "x")
+
+      bad_mode =
+        GitStore.write_tree(repo, [
+          %{name: "a.txt", mode: "100664", type: :blob, ref: blob}
+        ])
+
+      assert {:ok, {:tree, data}} = GitStore.read_raw(repo, bad_mode)
+
+      assert {:error, {:invalid_payload, ^bad_mode, {:invalid_tree_mode, "100664"}}} =
+               GitStore.import_objects(repo, [%{sha: bad_mode, type: :tree, data: data}])
     end
 
     test "import_objects/2 rejects a SHA mismatch", %{dir: dir, repo: repo} do

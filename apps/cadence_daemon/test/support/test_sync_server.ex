@@ -18,12 +18,19 @@ defmodule Cadence.Daemon.TestSyncServer do
         next_failure: nil,
         next_push_failure: nil,
         next_node_failure: nil,
+        next_upload_failure: nil,
         last_union: nil,
         present: MapSet.new(),
         exists_calls: 0,
         push_calls: 0,
         push_batches: [],
         push_sizes: [],
+        upload_calls: 0,
+        upload_sizes: [],
+        upload_batches: [],
+        upload_chunks: 0,
+        upload_limit: nil,
+        chunk_staging: %{},
         reject_empty_push: false
       }
     end)
@@ -39,14 +46,31 @@ defmodule Cadence.Daemon.TestSyncServer do
     Agent.update(server, &%{&1 | next_failure: {status, body}})
   end
 
-  @doc "Makes the next `/sync/nodes` request fail with `status`/`body`."
-  def fail_next_push(server, status, body \\ %{"error" => "forced failure"}) do
-    Agent.update(server, &%{&1 | next_push_failure: {status, body}})
+  @doc """
+  Makes the next `times` `/sync/nodes` requests fail with `status`/`body`.
+  """
+  def fail_next_push(
+        server,
+        status,
+        body \\ %{"error" => "forced failure"},
+        times \\ 1
+      ) do
+    Agent.update(server, &%{&1 | next_push_failure: {status, body, times}})
   end
 
   @doc "Makes the next push containing `node_id` fail with `status`/`body`."
   def fail_next_node(server, node_id, status \\ 422, body \\ %{"error" => "node failed"}) do
     Agent.update(server, &%{&1 | next_node_failure: {node_id, status, body}})
+  end
+
+  @doc "Makes the next `/sync/objects` upload request fail with `status`/`body`."
+  def fail_next_upload(server, status, body \\ %{"error" => "forced failure"}) do
+    Agent.update(server, &%{&1 | next_upload_failure: {status, body}})
+  end
+
+  @doc "Rejects `/sync/objects` requests whose encoded body exceeds `limit` bytes with 413."
+  def set_upload_limit(server, limit) when is_integer(limit) and limit > 0 do
+    Agent.update(server, &%{&1 | upload_limit: limit})
   end
 
   @doc "Seeds a remote wire node for pull tests."
@@ -100,6 +124,18 @@ defmodule Cadence.Daemon.TestSyncServer do
 
   @doc "Encoded JSON byte sizes of each `/sync/nodes` request."
   def push_sizes(server), do: Agent.get(server, & &1.push_sizes)
+
+  @doc "Number of `/sync/objects` requests received."
+  def upload_calls(server), do: Agent.get(server, & &1.upload_calls)
+
+  @doc "Encoded JSON byte sizes of each `/sync/objects` request."
+  def upload_sizes(server), do: Agent.get(server, & &1.upload_sizes)
+
+  @doc "Object SHAs included in each `/sync/objects` batch request."
+  def upload_batches(server), do: Agent.get(server, & &1.upload_batches)
+
+  @doc "Number of `/sync/objects` chunk requests received."
+  def upload_chunks(server), do: Agent.get(server, & &1.upload_chunks)
 
   @doc """
   Makes the next push with any empty `git_objects` list fail with 422.
@@ -207,6 +243,18 @@ defmodule Cadence.Daemon.TestSyncServer do
           end)
 
         json(conn, 200, %{present: present})
+    end
+  end
+
+  defp route(server, %{method: "POST", request_path: "/sync/objects"} = conn) do
+    params = conn.body_params
+
+    case params["objects"] do
+      objects when is_list(objects) ->
+        upload_objects_batch(server, conn, params, objects)
+
+      _ ->
+        upload_object_chunk(server, conn, params)
     end
   end
 
@@ -320,6 +368,131 @@ defmodule Cadence.Daemon.TestSyncServer do
     json(conn, 404, %{"error" => "not found"})
   end
 
+  defp upload_objects_batch(server, conn, params, objects) do
+    size = byte_size(Jason.encode!(%{"project_id" => params["project_id"], "objects" => objects}))
+    shas = Enum.map(objects, & &1["sha"])
+
+    Agent.update(server, fn state ->
+      %{
+        state
+        | upload_calls: state.upload_calls + 1,
+          upload_sizes: state.upload_sizes ++ [size],
+          upload_batches: state.upload_batches ++ [shas]
+      }
+    end)
+
+    case take_upload_failure(server) do
+      {status, body} ->
+        json(conn, status, body)
+
+      nil ->
+        cond do
+          upload_too_large?(server, size) ->
+            json(conn, 413, %{"error" => "Content Too Large"})
+
+          not known_project?(server, params["project_id"]) ->
+            json(conn, 404, %{"error" => "project not found"})
+
+          not Enum.all?(objects, &valid_upload_object?/1) ->
+            json(conn, 422, %{"error" => "invalid git objects"})
+
+          true ->
+            Agent.update(server, fn state ->
+              %{state | present: MapSet.union(state.present, MapSet.new(shas))}
+            end)
+
+            json(conn, 200, %{"stored" => length(objects)})
+        end
+    end
+  end
+
+  defp upload_object_chunk(server, conn, params) do
+    size = byte_size(Jason.encode!(params))
+
+    Agent.update(server, fn state ->
+      %{
+        state
+        | upload_calls: state.upload_calls + 1,
+          upload_sizes: state.upload_sizes ++ [size],
+          upload_chunks: state.upload_chunks + 1
+      }
+    end)
+
+    case take_upload_failure(server) do
+      {status, body} ->
+        json(conn, status, body)
+
+      nil ->
+        cond do
+          upload_too_large?(server, size) ->
+            json(conn, 413, %{"error" => "Content Too Large"})
+
+          not known_project?(server, params["project_id"]) ->
+            json(conn, 404, %{"error" => "project not found"})
+
+          not valid_chunk?(params) ->
+            json(conn, 422, %{"error" => "invalid object upload"})
+
+          MapSet.member?(Agent.get(server, & &1.present), params["sha"]) ->
+            json(conn, 200, %{"stored" => 0, "complete" => true})
+
+          true ->
+            {stored, complete} =
+              Agent.get_and_update(server, fn state ->
+                key = {params["upload_id"], params["total"]}
+
+                seen =
+                  state.chunk_staging |> Map.get(key, MapSet.new()) |> MapSet.put(params["index"])
+
+                staging = Map.put(state.chunk_staging, key, seen)
+                complete = MapSet.size(seen) == params["total"]
+
+                state =
+                  if complete do
+                    %{
+                      state
+                      | present: MapSet.put(state.present, params["sha"]),
+                        chunk_staging: Map.delete(staging, key)
+                    }
+                  else
+                    %{state | chunk_staging: staging}
+                  end
+
+                {{if(complete, do: 1, else: 0), complete}, state}
+              end)
+
+            json(conn, 200, %{"stored" => stored, "complete" => complete})
+        end
+    end
+  end
+
+  defp valid_upload_object?(%{"sha" => sha, "type" => type, "data" => data}) do
+    is_binary(sha) and is_binary(type) and is_binary(data)
+  end
+
+  defp valid_upload_object?(_object), do: false
+
+  defp valid_chunk?(%{
+         "upload_id" => upload_id,
+         "sha" => sha,
+         "type" => type,
+         "index" => index,
+         "total" => total,
+         "data" => data
+       }) do
+    is_binary(upload_id) and is_binary(sha) and is_binary(type) and is_binary(data) and
+      is_integer(index) and is_integer(total) and total > 0 and index >= 0 and index < total
+  end
+
+  defp valid_chunk?(_params), do: false
+
+  defp upload_too_large?(server, size) do
+    case Agent.get(server, & &1.upload_limit) do
+      nil -> false
+      limit -> size > limit
+    end
+  end
+
   defp push_nodes(server, conn, nodes) do
     with [project_id] <- nodes |> Enum.map(&get_in(&1, ["metadata", "project_id"])) |> Enum.uniq(),
          true <- known_project?(server, project_id),
@@ -421,7 +594,22 @@ defmodule Cadence.Daemon.TestSyncServer do
 
   defp take_push_failure(server) do
     Agent.get_and_update(server, fn state ->
-      {state.next_push_failure, %{state | next_push_failure: nil}}
+      case state.next_push_failure do
+        {status, body, remaining} when remaining > 1 ->
+          {{status, body}, %{state | next_push_failure: {status, body, remaining - 1}}}
+
+        {status, body, _remaining} ->
+          {{status, body}, %{state | next_push_failure: nil}}
+
+        nil ->
+          {nil, state}
+      end
+    end)
+  end
+
+  defp take_upload_failure(server) do
+    Agent.get_and_update(server, fn state ->
+      {state.next_upload_failure, %{state | next_upload_failure: nil}}
     end)
   end
 

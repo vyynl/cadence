@@ -46,6 +46,13 @@ defmodule Cadence.ServerWeb.SyncController do
     end
   end
 
+  def upload_objects(conn, _params) do
+    case Sync.upload_objects(conn.assigns.current_user, conn.body_params) do
+      {:ok, response} -> json(conn, 200, response)
+      {:error, reason} -> error(conn, reason)
+    end
+  end
+
   def push_preferences(conn, _params) do
     case Sync.push_preferences(conn.assigns.current_user, conn.body_params) do
       {:ok, response} -> json(conn, 200, response)
@@ -132,6 +139,8 @@ defmodule Cadence.ServerWeb.SyncController do
   defp message(:invalid_payload), do: "invalid sync payload"
   defp message(:invalid_project), do: "invalid project"
   defp message(:invalid_object_type), do: "invalid object type"
+  defp message(:invalid_upload), do: "invalid object upload"
+  defp message(:object_too_large), do: "object too large"
   defp message(:invalid_uuid), do: "invalid uuid"
   defp message(:invalid_cursor), do: "invalid cursor"
   defp message(:mixed_projects), do: "all nodes in a batch must share one project"

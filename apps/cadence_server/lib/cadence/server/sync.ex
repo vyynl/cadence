@@ -69,6 +69,199 @@ defmodule Cadence.Server.Sync do
 
   def objects_exist(_user, _params), do: {:error, :invalid_payload}
 
+  @doc """
+  Imports a batch of complete Git objects or one chunk of an oversized object
+  (spec §10.2, §10.6).
+
+  Both shapes require an `:owner`/`:trusted` member. The batch shape validates
+  and writes complete objects via `GitStore.import_objects/2`. The chunk shape
+  stages numbered chunks under the project store and writes the object only
+  once every chunk has arrived and the reassembled payload validates (SHA,
+  type, structure, and `CAD_SYNC_MAX_OBJECT_BYTES`). Both shapes are
+  content-addressed and therefore idempotent.
+  """
+  @spec upload_objects(user(), map()) :: {:ok, map()} | {:error, term()}
+  def upload_objects(user, %{"project_id" => project_id, "objects" => objects})
+      when is_list(objects) do
+    with {:ok, project_id} <- uuid(project_id),
+         {:ok, _membership} <- authorize_membership(user, project_id),
+         {:ok, objects} <- NodeCodec.decode_objects(objects),
+         :ok <- import_objects(ProjectGit.init(project_id), objects) do
+      {:ok, %{stored: length(objects)}}
+    end
+  end
+
+  def upload_objects(user, %{"project_id" => project_id} = params) do
+    with {:ok, project_id} <- uuid(project_id),
+         {:ok, _membership} <- authorize_membership(user, project_id),
+         {:ok, chunk} <- parse_object_chunk(params) do
+      import_object_chunk(ProjectGit.init(project_id), chunk)
+    end
+  end
+
+  def upload_objects(_user, _params), do: {:error, :invalid_payload}
+
+  @default_max_object_bytes 268_435_456
+  @max_upload_chunks 100_000
+
+  defp parse_object_chunk(params) do
+    with {:ok, upload_id} <- chunk_upload_id(params["upload_id"]),
+         {:ok, sha} <- chunk_sha(params["sha"]),
+         {:ok, type} <- chunk_type(params["type"]),
+         {:ok, index, total} <- chunk_range(params["index"], params["total"]),
+         {:ok, data} <- chunk_data(params["data"]) do
+      {:ok,
+       %{
+         upload_id: upload_id,
+         sha: sha,
+         type: type,
+         index: index,
+         total: total,
+         data: data
+       }}
+    end
+  end
+
+  defp chunk_upload_id(upload_id) when is_binary(upload_id) do
+    if Regex.match?(~r/^[0-9a-f]{32}$/, upload_id) do
+      {:ok, upload_id}
+    else
+      {:error, :invalid_upload}
+    end
+  end
+
+  defp chunk_upload_id(_upload_id), do: {:error, :invalid_upload}
+
+  defp chunk_sha(sha) when is_binary(sha) do
+    if valid_sha?(sha), do: {:ok, sha}, else: {:error, :invalid_sha}
+  end
+
+  defp chunk_sha(_sha), do: {:error, :invalid_sha}
+
+  defp chunk_type(type) when is_binary(type) do
+    case NodeCodec.decode_object_type(type) do
+      {:ok, type} -> {:ok, type}
+      {:error, _reason} -> {:error, :invalid_object_type}
+    end
+  end
+
+  defp chunk_type(_type), do: {:error, :invalid_object_type}
+
+  defp chunk_range(index, total)
+       when is_integer(index) and is_integer(total) and index >= 0 and total >= 1 and
+              total <= @max_upload_chunks and index < total do
+    {:ok, index, total}
+  end
+
+  defp chunk_range(_index, _total), do: {:error, :invalid_upload}
+
+  defp chunk_data(data) when is_binary(data) do
+    case Base.decode64(data) do
+      {:ok, decoded} -> {:ok, decoded}
+      :error -> {:error, :invalid_objects}
+    end
+  end
+
+  defp chunk_data(_data), do: {:error, :invalid_objects}
+
+  defp import_object_chunk(store, chunk) do
+    if GitStore.has_object?(store, chunk.sha) do
+      {:ok, %{stored: 0, complete: true}}
+    else
+      sha_dir = Path.join([store.home_dir, "objects", ".incoming", chunk.sha])
+      upload_dir = Path.join(sha_dir, "#{chunk.upload_id}-#{chunk.total}")
+
+      with :ok <- File.mkdir_p(upload_dir),
+           :ok <- write_chunk(upload_dir, chunk.index, chunk.data) do
+        if chunks_complete?(upload_dir, chunk.total) do
+          assemble_object(store, sha_dir, upload_dir, chunk)
+        else
+          {:ok, %{stored: 0, complete: false}}
+        end
+      else
+        {:error, _reason} -> {:error, :object_store_incomplete}
+      end
+    end
+  end
+
+  defp write_chunk(upload_dir, index, data) do
+    tmp = Path.join(upload_dir, ".chunk-#{index}-#{System.unique_integer([:positive])}")
+
+    with :ok <- File.write(tmp, data),
+         :ok <- File.rename(tmp, Path.join(upload_dir, Integer.to_string(index))) do
+      :ok
+    else
+      {:error, reason} ->
+        _ = File.rm(tmp)
+        {:error, reason}
+    end
+  end
+
+  defp chunks_complete?(upload_dir, total) do
+    case File.ls(upload_dir) do
+      {:ok, files} ->
+        present = MapSet.new(files)
+
+        Enum.all?(0..(total - 1), fn index ->
+          MapSet.member?(present, Integer.to_string(index))
+        end)
+
+      {:error, _reason} ->
+        false
+    end
+  end
+
+  defp assemble_object(store, sha_dir, upload_dir, chunk) do
+    result =
+      with :ok <- check_object_size(upload_dir, chunk.total),
+           {:ok, data} <- read_chunks(upload_dir, chunk.total) do
+        case GitStore.import_objects(store, [%{sha: chunk.sha, type: chunk.type, data: data}]) do
+          :ok -> {:ok, %{stored: 1, complete: true}}
+          {:error, reason} -> {:error, {:invalid_objects, reason}}
+        end
+      end
+
+    _ = File.rm_rf(sha_dir)
+    result
+  end
+
+  defp check_object_size(upload_dir, total) do
+    size =
+      Enum.reduce_while(0..(total - 1), 0, fn index, acc ->
+        case File.stat(Path.join(upload_dir, Integer.to_string(index))) do
+          {:ok, %File.Stat{size: size}} -> {:cont, acc + size}
+          {:error, _reason} -> {:halt, :missing}
+        end
+      end)
+
+    cond do
+      size == :missing -> {:error, :invalid_upload}
+      size > max_object_bytes() -> {:error, :object_too_large}
+      true -> :ok
+    end
+  end
+
+  defp read_chunks(upload_dir, total) do
+    0..(total - 1)
+    |> Enum.reduce_while({:ok, []}, fn index, {:ok, acc} ->
+      case File.read(Path.join(upload_dir, Integer.to_string(index))) do
+        {:ok, data} -> {:cont, {:ok, [data | acc]}}
+        {:error, _reason} -> {:halt, {:error, :invalid_upload}}
+      end
+    end)
+    |> case do
+      {:ok, chunks} -> {:ok, chunks |> Enum.reverse() |> IO.iodata_to_binary()}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp max_object_bytes do
+    case Application.get_env(:cadence_server, :sync_max_object_bytes) do
+      limit when is_integer(limit) and limit > 0 -> limit
+      _limit -> @default_max_object_bytes
+    end
+  end
+
   defp parse_shas(shas) do
     limit = Application.get_env(:cadence_server, :sync_exists_limit, 5_000)
 

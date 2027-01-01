@@ -98,6 +98,32 @@ defmodule Cadence.Daemon.SyncLedgerTest do
     assert project.id in SyncLedger.pending_projects()
   end
 
+  test "reset_failures clears backoff/error state and scopes by project", %{project: project} do
+    node = insert_node(project.id, ~U[2026-10-23 12:00:00.000000Z])
+    other_project = insert_project()
+    other_node = insert_node(other_project.id, ~U[2026-10-23 12:00:00.000000Z])
+
+    SyncLedger.enqueue(project.id, node.id)
+    SyncLedger.enqueue(other_project.id, other_node.id)
+
+    future = DateTime.add(DateTime.utc_now(), 3_600, :second)
+    assert {:ok, _pending} = SyncLedger.mark_failed(node.id, {:http, 422}, future)
+    assert {:ok, _pending} = SyncLedger.mark_failed(other_node.id, :boom, future)
+
+    assert {:ok, 1} = SyncLedger.reset_failures(project.id)
+
+    reset = Repo.get!(SyncPending, node.id)
+    assert reset.attempts == 0
+    assert reset.last_error == nil
+    assert DateTime.compare(reset.next_attempt_at, DateTime.utc_now()) != :gt
+    assert Repo.get!(SyncPending, other_node.id).attempts == 1
+
+    assert {:ok, count} = SyncLedger.reset_failures()
+    assert count >= 1
+    assert Repo.get!(SyncPending, other_node.id).attempts == 0
+    assert {:error, :invalid_uuid} = SyncLedger.reset_failures("not-a-uuid")
+  end
+
   test "cursor round-trips and rejects invalid values", %{project: project} do
     assert SyncLedger.cursor(project.id) == nil
     assert {:ok, %SyncCursor{cursor: "12"}} = SyncLedger.put_cursor(project.id, "12")

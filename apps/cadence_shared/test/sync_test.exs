@@ -8,7 +8,9 @@ defmodule Cadence.Shared.SyncTest do
     PullNodesResponse,
     PushPreferences,
     Union,
-    UnionResponse
+    UnionResponse,
+    UploadObjectChunk,
+    UploadObjects
   }
 
   describe "PushNodes" do
@@ -102,6 +104,45 @@ defmodule Cadence.Shared.SyncTest do
       response = %UnionResponse{proposal_id: "p1", proposal_token: "tok"}
 
       assert decode(response)["proposal_url"] == nil
+    end
+  end
+
+  describe "upload messages" do
+    test "UploadObjects carries the project and encoded objects" do
+      msg = %UploadObjects{
+        project_id: "p1",
+        objects: [%{"sha" => "a", "type" => "blob", "data" => "eA=="}]
+      }
+
+      assert decode(msg) == %{
+               "project_id" => "p1",
+               "objects" => [%{"sha" => "a", "type" => "blob", "data" => "eA=="}]
+             }
+    end
+
+    test "UploadObjectChunk carries identity, bounds, and base64 data" do
+      msg = %UploadObjectChunk{
+        project_id: "p1",
+        upload_id: String.duplicate("b", 32),
+        sha: String.duplicate("a", 40),
+        type: "blob",
+        index: 0,
+        total: 2,
+        data: "eA=="
+      }
+
+      assert %{
+               "project_id" => "p1",
+               "upload_id" => upload_id,
+               "sha" => sha,
+               "type" => "blob",
+               "index" => 0,
+               "total" => 2,
+               "data" => "eA=="
+             } = decode(msg)
+
+      assert upload_id == String.duplicate("b", 32)
+      assert sha == String.duplicate("a", 40)
     end
   end
 

@@ -144,6 +144,17 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- Daemon sync no longer wedges on oversized requests or imported Git tree
+  modes. `GitStore` validates standard Git tree modes (`100755` executable,
+  `120000` symlink, `160000` gitlink) and diffs skip submodule gitlinks.
+  Rejected push clumps shrink and retry within the pass; a single oversized
+  node uploads its missing objects through `POST /sync/objects` (complete
+  batches plus numbered chunks reassembled and validated server-side under
+  `CAD_SYNC_MAX_OBJECT_BYTES`) and then pushes metadata-only. `POST
+  /sync/retry` on the daemon socket clears pending failure backoff and wakes
+  sync after a server/proxy fix. `CAD_IGNORE` entries now also accept basename
+  globs (`*`, `?`), so generated files such as `*.db*`/`erl_crash.dump` can be
+  excluded from snapshots.
 - The Portfolio Studio live preview now sticks below the full multi-row site
   header (measured dynamically) and scrolls within the viewport instead of
   clipping its preview chrome underneath the header.

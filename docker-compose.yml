@@ -23,6 +23,8 @@ x-cadence-env: &cadence-env
   # plain HTTP; DEPLOY.md has the private-access layouts.
   CAD_SESSION_COOKIE_SECURE: "${CAD_SESSION_COOKIE_SECURE:-public}"
   CAD_DB_POOL_SIZE: "${CAD_DB_POOL_SIZE:-10}"
+  CAD_SYNC_MAX_BODY_BYTES: "${CAD_SYNC_MAX_BODY_BYTES:-67108864}"
+  CAD_SYNC_MAX_OBJECT_BYTES: "${CAD_SYNC_MAX_OBJECT_BYTES:-268435456}"
   CAD_GIT_STORE_PATH: "/data/git"
   CAD_ARTIFACT_PATH: "/data/artifacts"
   # CAD_ACTIONS_VOLUME is both the app setting and the compose volume name

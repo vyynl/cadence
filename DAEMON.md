@@ -174,7 +174,11 @@ docker compose -f docker-compose.daemon.yml exec daemon \
 ## Troubleshooting
 
 - **Not syncing:** check reachability from the daemon's network namespace,
-  token validity, and that sync is not disabled in `.env.daemon`.
+  token validity, and that sync is not disabled in `.env.daemon`. If a node
+  was isolated after a permanent 413/422, fix the server/proxy limits and clear
+  the backoff with `POST /sync/retry` on the daemon socket (`{}` for all
+  projects, or `{"project_id":"…"}`); oversized nodes now upload objects in
+  batches/chunks and push metadata-only.
 - **`Unknown CA` / TLS error:** point `CAD_SYNC_CA_FILE` at the trusted CA or
   see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#daemon-logs-unknown-ca-or-gets-a-403).
 - **Auth failures:** mint a new token and restart the daemon; revoke old tokens

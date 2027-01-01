@@ -45,6 +45,8 @@ defmodule Cadence.Shared.GitStore do
   @dir_mode "40000"
   @gitlink_mode "160000"
   @file_mode "100644"
+  @exec_mode "100755"
+  @symlink_mode "120000"
 
   # Never snapshotted: Cadence's own store lives outside the work tree, but a
   # work tree may contain nested repositories whose `.git` must not be captured.
@@ -361,31 +363,46 @@ defmodule Cadence.Shared.GitStore do
   (symlinks, sockets, ...) are skipped.
 
   `.git` directories are always skipped so nested repositories are never
-  snapshotted. Additional entry names can be skipped with `ignore: [names]`;
-  names match the basename at any depth (e.g. `_build`, `node_modules`).
+  snapshotted. Additional entry names or basename globs can be skipped with
+  `ignore: [patterns]`: literal names and `*`/`?` globs match the basename at
+  any depth (e.g. `_build`, `node_modules`, `*.db*`).
   """
   @spec build_tree(t(), Path.t(), keyword()) :: sha()
   def build_tree(repo, dir, opts \\ []) do
-    ignore = Keyword.get(opts, :ignore, [])
+    matchers =
+      opts
+      |> Keyword.get(:ignore, [])
+      |> Enum.map(&ignore_matcher/1)
 
+    do_build_tree(repo, dir, matchers, Keyword.delete(opts, :ignore))
+  end
+
+  defp do_build_tree(repo, dir, matchers, opts) do
     entries =
       dir
       |> File.ls!()
       |> Enum.sort()
-      |> Enum.flat_map(&tree_entry(repo, dir, &1, ignore, opts))
+      |> Enum.flat_map(&tree_entry(repo, dir, &1, matchers, opts))
 
     write_tree(repo, entries)
   end
 
-  defp tree_entry(repo, dir, name, ignore, opts) do
-    if ignored?(name, ignore) do
+  defp tree_entry(repo, dir, name, matchers, opts) do
+    if ignored?(name, matchers) do
       []
     else
       path = Path.join(dir, name)
 
       case File.lstat(path) do
         {:ok, %File.Stat{type: :directory}} ->
-          [%{name: name, mode: @dir_mode, type: :tree, ref: build_tree(repo, path, opts)}]
+          [
+            %{
+              name: name,
+              mode: @dir_mode,
+              type: :tree,
+              ref: do_build_tree(repo, path, matchers, opts)
+            }
+          ]
 
         {:ok, %File.Stat{type: :regular}} ->
           case File.read(path) do
@@ -402,7 +419,28 @@ defmodule Cadence.Shared.GitStore do
     end
   end
 
-  defp ignored?(name, ignore), do: name in @always_ignored or name in ignore
+  defp ignored?(name, matchers) do
+    name in @always_ignored or Enum.any?(matchers, &ignore_match?(&1, name))
+  end
+
+  defp ignore_matcher(pattern) when is_binary(pattern) do
+    if String.contains?(pattern, ["*", "?"]) do
+      source =
+        pattern
+        |> Regex.escape()
+        |> String.replace("\\*", ".*")
+        |> String.replace("\\?", ".")
+
+      {:pattern, Regex.compile!("^" <> source <> "$")}
+    else
+      {:literal, pattern}
+    end
+  end
+
+  defp ignore_matcher(pattern), do: {:literal, pattern}
+
+  defp ignore_match?({:literal, name}, target), do: name == target
+  defp ignore_match?({:pattern, regex}, target), do: Regex.match?(regex, target)
 
   @doc """
   Write a tree from an in-memory `%{path => content}` map and return its SHA.
@@ -1401,13 +1439,16 @@ defmodule Cadence.Shared.GitStore do
           not safe_name?(entry.name) ->
             {:halt, {:error, :unsafe_tree_entry}}
 
-          entry.mode not in [@dir_mode, @file_mode] ->
+          entry.mode not in [@dir_mode, @file_mode, @exec_mode, @symlink_mode, @gitlink_mode] ->
             {:halt, {:error, {:invalid_tree_mode, entry.mode}}}
 
           entry.type == :tree and entry.mode != @dir_mode ->
             {:halt, {:error, :invalid_tree_entry}}
 
-          entry.type == :blob and entry.mode != @file_mode ->
+          entry.type == :commit and entry.mode != @gitlink_mode ->
+            {:halt, {:error, :invalid_tree_entry}}
+
+          entry.type == :blob and entry.mode not in [@file_mode, @exec_mode, @symlink_mode] ->
             {:halt, {:error, :invalid_tree_entry}}
 
           true ->
@@ -2137,6 +2178,10 @@ defmodule Cadence.Shared.GitStore do
 
       %{type: :blob, name: name, ref: ref} ->
         File.write!(join_safely(dir, name), read_blob(repo, ref))
+
+      %{type: :commit} ->
+        # A submodule gitlink points outside this repository; checkout skips it.
+        :ok
     end)
   end
 
@@ -2208,6 +2253,11 @@ defmodule Cadence.Shared.GitStore do
           %{type: :tree, name: name, ref: ref}, acc ->
             sub = flatten_tree(repo, ref) |> prefix_keys(name)
             Map.merge(acc, sub)
+
+          %{type: :commit}, acc ->
+            # A submodule (gitlink) points at a commit in another repository;
+            # diffs are over files in this repository only.
+            acc
         end)
     end
   end

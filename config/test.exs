@@ -98,6 +98,7 @@ config :cadence_server,
   sync_exists_limit: 5_000,
   sync_max_push_parents: 8,
   sync_max_body_bytes: 67_108_864,
+  sync_max_object_bytes: 268_435_456,
   # The bound is opt-in per test because `sync_rate_limit_test.exs` owns the
   # limit assertions; the plug still runs on every sync request, so an
   # ordering regression still fails loudly there.

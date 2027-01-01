@@ -192,10 +192,13 @@ defmodule Cadence.Shared.Sync.NodeCodec do
 
   defp decode_object(_object), do: {:error, :invalid_objects}
 
-  defp decode_object_type("blob"), do: {:ok, :blob}
-  defp decode_object_type("tree"), do: {:ok, :tree}
-  defp decode_object_type("commit"), do: {:ok, :commit}
-  defp decode_object_type(_type), do: :error
+  @doc "Decodes a wire Git object type string into its atom."
+  @spec decode_object_type(String.t()) ::
+          {:ok, :blob | :tree | :commit} | {:error, :invalid_objects}
+  def decode_object_type("blob"), do: {:ok, :blob}
+  def decode_object_type("tree"), do: {:ok, :tree}
+  def decode_object_type("commit"), do: {:ok, :commit}
+  def decode_object_type(_type), do: {:error, :invalid_objects}
 
   defp required_string(map, key) do
     case Map.get(map, key) do

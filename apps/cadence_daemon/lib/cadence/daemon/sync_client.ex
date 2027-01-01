@@ -10,7 +10,7 @@ defmodule Cadence.Daemon.SyncClient do
 
   alias Cadence.Daemon.Env
   alias Cadence.Shared.Project
-  alias Cadence.Shared.Sync.{ObjectsExists, PushPreferences}
+  alias Cadence.Shared.Sync.{ObjectsExists, PushPreferences, UploadObjectChunk, UploadObjects}
 
   @doc "Whether a server URL and bearer token are configured."
   @spec configured?() :: boolean()
@@ -69,6 +69,45 @@ defmodule Cadence.Daemon.SyncClient do
           else
             {:error, {:invalid_response, body}}
           end
+
+        _ ->
+          {:error, {:invalid_response, body}}
+      end
+    end
+  end
+
+  @doc """
+  Uploads a batch of complete encoded Git objects (`UploadObjects`, spec
+  §10.2/§10.6). Returns `%{stored: count}`; objects are idempotent.
+  """
+  @spec upload_objects(Ecto.UUID.t(), [map()]) ::
+          {:ok, %{stored: non_neg_integer()}} | {:error, term()}
+  def upload_objects(project_id, objects) when is_list(objects) do
+    payload = %UploadObjects{project_id: project_id, objects: objects}
+
+    with {:ok, body} <- request(:post, "/sync/objects", json: payload) do
+      case body do
+        %{"stored" => stored} when is_integer(stored) and stored >= 0 ->
+          {:ok, %{stored: stored}}
+
+        _ ->
+          {:error, {:invalid_response, body}}
+      end
+    end
+  end
+
+  @doc """
+  Uploads one chunk of an oversized Git object (`UploadObjectChunk`, spec
+  §10.2/§10.6). The server answers `%{stored, complete}`; only the final chunk
+  validates and stores the reassembled object.
+  """
+  @spec upload_object_chunk(UploadObjectChunk.t()) ::
+          {:ok, %{stored: non_neg_integer(), complete: boolean()}} | {:error, term()}
+  def upload_object_chunk(%UploadObjectChunk{} = chunk) do
+    with {:ok, body} <- request(:post, "/sync/objects", json: chunk) do
+      case body do
+        %{"stored" => stored} = response when is_integer(stored) and stored >= 0 ->
+          {:ok, %{stored: stored, complete: Map.get(response, "complete") == true}}
 
         _ ->
           {:error, {:invalid_response, body}}

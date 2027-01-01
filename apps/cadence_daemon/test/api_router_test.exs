@@ -54,6 +54,24 @@ defmodule Cadence.Daemon.API.RouterTest do
     assert conn.status == 422
   end
 
+  test "POST /sync/retry resets backoff for a project or all pending rows" do
+    project = insert_local_project()
+    node = insert_node_with(project.id, %{})
+    insert_sync_pending!(node)
+    future = DateTime.add(DateTime.utc_now(), 3_600, :second)
+    assert {:ok, _pending} = SyncLedger.mark_failed(node.id, {:http, 422}, future)
+
+    assert %{"reset" => 1} =
+             post_json("/sync/retry", %{"project_id" => project.id}).resp_body |> Jason.decode!()
+
+    assert Repo.get!(SyncPending, node.id).attempts == 0
+    refute Repo.get!(SyncPending, node.id).last_error
+
+    assert post_json("/sync/retry", %{"project_id" => "not-a-uuid"}).status == 400
+    assert post_json("/sync/retry", %{"project_id" => Ecto.UUID.generate()}).status == 404
+    assert post_json("/sync/retry", %{}).status == 200
+  end
+
   test "GET /nodes requires project_id" do
     conn = Plug.Test.conn(:get, "/nodes") |> call()
     assert conn.status == 400

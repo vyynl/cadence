@@ -227,6 +227,20 @@ defmodule Cadence.Daemon.SyncLedger do
   end
 
   @doc """
+  Clears failure backoff on pending rows (all projects when `project_id` is
+  `nil`), making them immediately due, and wakes the sync worker.
+
+  Returns the number of rows reset. This is the operator recovery surface for
+  nodes isolated by a permanent error (e.g. after fixing or upgrading the
+  server) without waiting out the backoff.
+  """
+  @spec reset_failures(Ecto.UUID.t() | nil) ::
+          {:ok, non_neg_integer()} | {:error, :invalid_uuid}
+  def reset_failures(project_id \\ nil) do
+    GenServer.call(__MODULE__, {:reset_failures, project_id})
+  end
+
+  @doc """
   Ensures local-only nodes are queued. Runs once, then marks the backfill
   complete. `force: true` re-runs it (tests/recovery).
   """
@@ -477,6 +491,45 @@ defmodule Cadence.Daemon.SyncLedger do
     {:reply, reply, state}
   end
 
+  def handle_call({:reset_failures, project_id}, _from, state) do
+    reply =
+      case normalize_optional_project(project_id) do
+        {:ok, nil} ->
+          now = DateTime.utc_now()
+
+          {count, _} =
+            Repo.update_all(
+              from(p in SyncPending,
+                update: [set: [attempts: 0, last_error: nil, next_attempt_at: ^now]]
+              ),
+              []
+            )
+
+          if sync_ready?(), do: Cadence.Daemon.SyncWorker.wake_all()
+          {:ok, count}
+
+        {:ok, project_id} ->
+          now = DateTime.utc_now()
+
+          {count, _} =
+            Repo.update_all(
+              from(p in SyncPending,
+                where: p.project_id == ^project_id,
+                update: [set: [attempts: 0, last_error: nil, next_attempt_at: ^now]]
+              ),
+              []
+            )
+
+          notify_worker(project_id)
+          {:ok, count}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+
+    {:reply, reply, state}
+  end
+
   def handle_call({:rehydrate, opts}, _from, state) do
     {:reply, backfill(Keyword.get(opts, :force, false)), state}
   end
@@ -660,6 +713,15 @@ defmodule Cadence.Daemon.SyncLedger do
     case UUID.cast(value) do
       {:ok, uuid} -> uuid
       :error -> nil
+    end
+  end
+
+  defp normalize_optional_project(nil), do: {:ok, nil}
+
+  defp normalize_optional_project(project_id) do
+    case UUID.cast(project_id) do
+      {:ok, project_id} -> {:ok, project_id}
+      :error -> {:error, :invalid_uuid}
     end
   end
 
