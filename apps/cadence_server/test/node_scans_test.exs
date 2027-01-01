@@ -191,6 +191,31 @@ defmodule Cadence.Server.NodeScansTest do
       assert Repo.get!(Incident, incident.id).status == :resolved
     end
 
+    test "resolves when a newly ignored path hides a secret-content finding" do
+      project = project(Ecto.UUID.generate())
+      node = node_with_snapshot(project, %{"mise.db" => "token: #{@secret}\n"})
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected in pushed snapshot",
+          details: %{stage: :push_scan, patterns: [:github_token], sensitive_paths: 0}
+        })
+
+      assert %{checked: 1, resolved: 0, kept: 1} = NodeScans.recheck_open_incidents()
+
+      _updated =
+        Repo.get!(Project, project.id)
+        |> Project.changeset(%{ignore_patterns: ["*.db*"]})
+        |> Repo.update!()
+
+      assert %{checked: 1, resolved: 1, kept: 0} = NodeScans.recheck_open_incidents()
+      assert Repo.get!(Incident, incident.id).status == :resolved
+    end
+
     test "keeps incidents open when the snapshot still contains a secret" do
       project = project(Ecto.UUID.generate())
       node = node_with_snapshot(project, %{"config.txt" => "token: #{@secret}\n"})

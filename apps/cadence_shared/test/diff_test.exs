@@ -52,7 +52,10 @@ defmodule Cadence.Shared.DiffTest do
     change = %{path: "big", status: :modified, old_content: old, new_content: new}
     %{files: [file]} = Diff.files([change], context: 1)
 
-    assert Enum.any?(file.lines, &(&1.kind == :skip))
+    skip = Enum.find(file.lines, &(&1.kind == :skip))
+    assert skip
+    assert skip.old_line == nil
+    assert skip.new_line == nil
     assert Enum.any?(file.lines, &(&1.kind == :del and &1.text == "line10"))
     assert Enum.any?(file.lines, &(&1.kind == :add and &1.text == "CHANGED"))
     assert length(file.lines) < 20

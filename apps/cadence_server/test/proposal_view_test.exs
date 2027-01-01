@@ -505,6 +505,27 @@ defmodule Cadence.Server.ProposalViewTest do
       refute inspect(payload) =~ "TOP_SECRET_VALUE_123"
     end
 
+    test "returns :isolated without content when a critical incident blocks it", %{
+      owner: owner,
+      project: project
+    } do
+      parent = node_with_snapshot(project, %{"notes.txt" => "one\n"})
+      result = snapshot_tree(project, %{"notes.txt" => "two\n"})
+      proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      assert {:ok, _incident} =
+               Incidents.open(%{
+                 project_id: project.id,
+                 proposal_id: proposal.id,
+                 kind: :secret_detected,
+                 severity: :critical,
+                 title: "Secret detected",
+                 details: %{patterns: [:github_token]}
+               })
+
+      assert ProposalView.review_diffs(project, proposal) == {:error, :isolated}
+    end
+
     test "returns :quarantined without content for a visible secret", %{
       owner: owner,
       project: project

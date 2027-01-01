@@ -149,8 +149,8 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert pending_index < rejected_index
 
       assert html =~ ~s(href="/p/demo/reviews/#{pending.id}")
-      assert html =~ ~s(href="/proposals/#{pending.token}")
-      assert html =~ ~s(href="/proposals/#{rejected.token}")
+      assert html =~ ~s(href="/proposals/#{pending.token}?public=1")
+      assert html =~ ~s(href="/proposals/#{rejected.token}?public=1")
       assert html =~ "rejected"
       assert html =~ "2 parents"
       assert html =~ "just now"
@@ -302,6 +302,12 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert patched =~ "diff-line-add is-target"
       assert patched =~ ">hi</span>"
       refute patched =~ ">v1</span>"
+
+      fallback =
+        render_patch(view, "/p/demo/reviews/#{proposal.id}?file=missing.txt")
+
+      assert fallback =~ ">v1</span>"
+      assert fallback =~ "review-file-row is-selected"
     end
 
     test "hides sensitive path content from the review diff", %{
@@ -357,6 +363,43 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert html =~ "Some values were redacted for security."
       assert html =~ "[REDACTED]"
       refute html =~ token
+    end
+
+    test "renders a binary file notice instead of lines", %{
+      conn: conn,
+      owner: owner,
+      project: project,
+      parent_a: parent_a,
+      parent_b: parent_b
+    } do
+      result = snapshot_tree(project, %{"bin.dat" => <<1, 0, 2>>}, "binary result")
+      proposal = meld_proposal(project, owner.id, [parent_a, parent_b], result)
+
+      {:ok, view, _html} =
+        live(
+          signed_conn(conn, owner),
+          "/p/demo/reviews/#{proposal.id}?file=bin.dat"
+        )
+
+      html = render_async(view)
+
+      assert html =~ "Binary file not shown."
+      refute html =~ "data-review-diff"
+    end
+
+    test "hides the public link for a private project", %{
+      conn: conn,
+      owner: owner,
+      project: project,
+      proposal: proposal
+    } do
+      {:ok, _private} = Cadence.Server.ProjectAdmin.set_visibility(project.id, :private)
+
+      {:ok, view, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
+      html = render_async(view)
+
+      refute html =~ "Public read-only link"
+      assert html =~ "Approve"
     end
 
     test "a scan-quarantined result never renders diff content", %{
@@ -1245,6 +1288,27 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
 
       assert assert_redirect(index, "/")["info"] == "This project was deleted."
       assert assert_redirect(show, "/")["info"] == "This project was deleted."
+    end
+
+    test "a revoked approver click is refused and removes the controls", %{
+      conn: conn,
+      project: project,
+      proposal: proposal
+    } do
+      approver = seed_user("revoked-click@example.com", "Revoked Clicker")
+      membership(project, approver.id, :trusted, %{approver: true})
+
+      {:ok, view, _html} = live(signed_conn(conn, approver), "/p/demo/reviews/#{proposal.id}")
+      assert render_async(view) =~ "Approve"
+
+      revoke_approver(project, approver.id)
+
+      refused = render_click(view, "approve")
+      assert refused =~ "Only the project owner or a granted approver may decide."
+      html = render_async(view)
+      refute html =~ "Approve"
+      refute html =~ "Reject"
+      assert Repo.get!(Cadence.Server.Proposal, proposal.id).status == :pending
     end
 
     test "revoking an approver grant removes the controls on the next event", %{

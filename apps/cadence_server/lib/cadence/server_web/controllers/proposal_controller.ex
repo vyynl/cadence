@@ -6,8 +6,9 @@ defmodule Cadence.ServerWeb.ProposalController do
   capability page. A signed-in project member is redirected to the member
   review workspace (`/p/:slug/reviews/:proposal_id`), which re-checks
   membership and exposes approve/reject only to owners and granted approvers.
-  There is no mutation surface on the public page, and anonymous/non-member
-  renders never include identities.
+  Members can force the public view with `?public=1`. There is no mutation
+  surface on the public page, and anonymous/non-member renders never include
+  identities.
   """
 
   use Cadence.ServerWeb, :controller
@@ -16,11 +17,11 @@ defmodule Cadence.ServerWeb.ProposalController do
   alias Cadence.ServerWeb.Metadata
   alias Cadence.Shared.Node
 
-  def show(conn, %{"token" => token}) do
+  def show(conn, %{"token" => token} = params) do
     with {:ok, proposal} <- Proposals.get_by_token(token),
          {:ok, project} <- Portfolio.get_project(proposal.project_id),
          :ok <- require_public(project) do
-      if member_viewer?(conn, project) do
+      if params["public"] != "1" and member_viewer?(conn, project) do
         redirect(conn, to: "/p/#{project.slug}/reviews/#{proposal.id}")
       else
         render_public(conn, project, proposal)

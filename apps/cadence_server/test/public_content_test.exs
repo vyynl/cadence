@@ -12,6 +12,11 @@ defmodule Cadence.Server.PublicContentTest do
   @punct_secret "P@ssw0rd!AbCdEf12"
   @product_secret "prod-test-AbCd1234567890"
   @base64_secret "AbCd1234+/EfGhIj=="
+  @openai_project_key "sk-proj-" <> "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
+  @passphrase "my dog ate 7 tacos"
+  @demo_prefixed_token "ghp_demo" <> "A1b2C3d4E5f6G7h8I9j0K1l2"
+  @client_secret_like "client-secret-2026"
+  @test_secret_like "test-password-2026"
 
   @private_key_body "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gtcnNh\n" <>
                       "AAAA8T2fQ9mZ4kL7vN1xR6pW3sY8hJ0cD5bG2uK9oP4qM7rT1vX6yB3nF8wC0dE5gH2jL9"
@@ -78,6 +83,8 @@ defmodule Cadence.Server.PublicContentTest do
             ~s(password = "correct-horse-battery"),
             ~s(password: "valid_password_123"),
             ~s(password: "password123456"),
+            ~s(password = "correct horse battery staple"),
+            ~s|ADMIN_PASSWORD="$(openssl rand -hex 16)"|,
             "-----BEGIN OPENSSH PRIVATE KEY-----\nc2VjcmV0\n-----END OPENSSH PRIVATE KEY-----"
           ] do
         assert {redacted, findings} = PublicContent.redact(text)
@@ -86,12 +93,34 @@ defmodule Cadence.Server.PublicContentTest do
       end
     end
 
+    test "redacts underscore-prefixed env keys, passphrases, and sk-proj keys" do
+      cases = [
+        {assignment("OPENAI_API_KEY", @openai_project_key), :openai_key},
+        {assignment("DATABASE_PASSWORD", ~s("#{@punct_secret}")), :generic_assignment},
+        {assignment("AWS_SECRET_ACCESS_KEY", ~s("#{@base64_secret}")), :generic_assignment},
+        {assignment("GITHUB_TOKEN", @github_token), :github_token},
+        {assignment("password", ~s("#{@passphrase}")), :generic_assignment},
+        {assignment("password", ~s("#{@client_secret_like}")), :generic_assignment},
+        {assignment("password", ~s("#{@test_secret_like}")), :generic_assignment}
+      ]
+
+      for {text, expected} <- cases do
+        assert {redacted, findings} = PublicContent.redact(text)
+        assert redacted =~ "[REDACTED]"
+        assert expected in findings
+      end
+    end
+
     test "does not suppress real-looking tokens that merely contain fixture words" do
-      token = "ghp_" <> "A1b2demoC3d4E5f6G7h8I9j0K1l2M3n4"
-      assert {redacted, findings} = PublicContent.redact("token: #{token}")
-      assert redacted =~ "[REDACTED]"
-      refute redacted =~ token
-      assert :github_token in findings
+      for token <- [
+            "ghp_" <> "A1b2demoC3d4E5f6G7h8I9j0K1l2M3n4",
+            @demo_prefixed_token
+          ] do
+        assert {redacted, findings} = PublicContent.redact("token: #{token}")
+        assert redacted =~ "[REDACTED]"
+        refute redacted =~ token
+        assert :github_token in findings
+      end
     end
 
     test "ignores code references that look like generic assignments" do

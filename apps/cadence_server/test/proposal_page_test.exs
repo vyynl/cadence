@@ -75,6 +75,12 @@ defmodule Cadence.ServerWeb.ProposalPageTest do
     assert redirected_to(member_conn |> get("/proposals/#{proposal.token}")) ==
              "/p/#{project.slug}/reviews/#{proposal.id}"
 
+    public_html =
+      member_conn |> get("/proposals/#{proposal.token}?public=1") |> html_response(200)
+
+    assert public_html =~ "Approval is not available on this page."
+    refute public_html =~ "data-review-diff"
+
     stranger = Ash.Seed.seed!(User, %{email: "stranger@example.com", name: "Stan Stranger"})
     stranger_conn = Cadence.ServerWeb.PasskeyTestHelpers.signed_conn(conn, stranger)
 

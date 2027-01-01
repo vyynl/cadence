@@ -21,7 +21,7 @@ defmodule Cadence.Server.PublicContent do
     %{name: :slack_token, regex: ~r/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/},
     %{name: :stripe_live_key, regex: ~r/\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b/},
     %{name: :anthropic_key, regex: ~r/\bsk-ant-[A-Za-z0-9\-_]{20,}\b/},
-    %{name: :openai_key, regex: ~r/\bsk-[A-Za-z0-9]{20,}\b/},
+    %{name: :openai_key, regex: ~r/\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_-]{20,}\b/},
     %{name: :google_api_key, regex: ~r/\bAIza[0-9A-Za-z\-_]{35}\b/},
     %{
       name: :jwt,
@@ -29,13 +29,27 @@ defmodule Cadence.Server.PublicContent do
     },
     %{
       name: :generic_assignment,
-      # Quoted literals may contain any non-quote character (punctuation and
-      # all-letter passphrases included); JSON-style quoted keys are accepted.
-      # Unquoted literals must include at least one digit or symbol and must
+      # Quoted literals may contain any non-quote character (punctuation,
+      # spaces, and all-letter passphrases included); JSON-style quoted keys
+      # are accepted. Unquoted literals must include a digit/symbol and must
       # not look like a field access or call (`System.get_env`,
       # `proposal.token`, `TOTP.format_secret(...)`).
       regex:
-        ~r/\b(?:api[_-]?key|secret|token|password|passwd|pwd|client[_-]?secret)\b["']?[ \t]*[:=][ \t]*(?:"[^"\s]{12,}"|'[^'\s]{12,}'|[A-Za-z0-9_\-\/+=!@#$%^&*]{12,}(?![A-Za-z0-9_\-.=()\/]))/i
+        ~r/(?<![A-Za-z0-9_])(?:api[_-]?key|secret[_-]?access[_-]?key|access[_-]?key(?:[_-]?id)?|secret|token|password|passwd|pwd|client[_-]?secret)(?![A-Za-z0-9])["']?[ \t]*[:=][ \t]*(?:"[^"\n]{12,}"|'[^'\n]{12,}'|[A-Za-z0-9_\-\/+=!@#$%^&*]{12,}(?![A-Za-z0-9_\-.=()\/]))/i
+    },
+    %{
+      name: :generic_assignment,
+      # Env-style keys ending in a keyword (`OPENAI_API_KEY=`,
+      # `DATABASE_PASSWORD=`, `AWS_SECRET_ACCESS_KEY=`). Restricted to `=`
+      # unless the full uppercase env name is present, so Elixir map fields
+      # such as `proposal_token:` or `totp_secret:` do not match.
+      regex:
+        ~r/(?<=_)(?:api[_-]?key|secret[_-]?access[_-]?key|access[_-]?key(?:[_-]?id)?|secret|token|password|passwd|pwd|client[_-]?secret)(?![A-Za-z0-9_])["']?[ \t]*=[ \t]*(?:"[^"\n]{12,}"|'[^'\n]{12,}'|[A-Za-z0-9_\-\/+=!@#$%^&*]{12,}(?![A-Za-z0-9_\-.=()\/]))/i
+    },
+    %{
+      name: :generic_assignment,
+      regex:
+        ~r/(?<![A-Za-z0-9])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:API[_-]?KEY|SECRET[_-]?ACCESS[_-]?KEY|ACCESS[_-]?KEY(?:[_-]?ID)?|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CLIENT[_-]?SECRET)(?![A-Z0-9_])["']?[ \t]*[:=][ \t]*(?:"[^"\n]{12,}"|'[^'\n]{12,}'|[A-Za-z0-9_\-\/+=!@#$%^&*]{12,}(?![A-Za-z0-9_\-.=()\/]))/
     }
   ]
 
@@ -62,20 +76,25 @@ defmodule Cadence.Server.PublicContent do
   )
 
   @example_patterns [~r/\.(example|sample|template)$/i]
-  @placeholder_suffix_regex ~r/(?:example|placeholder|dummy|redacted|changeme)$/i
+  @placeholder_suffix_regex ~r/(?:example(?:key)?|placeholder|dummy|redacted|changeme)$/i
 
-  # Whole-value fixture values only: a real value such as
-  # `prod-test-AbCd1234567890` is not suppressed just because it contains
-  # "test", while common test/docs values (`valid_password_123`,
-  # `password123456`, `correct-horse-battery`, `cadence-demo`,
-  # `delete-proposal-token`) stay quiet.
-  @placeholder_fixtures ~w(correct-horse-battery sk_live_abc123)
+  # Exact fixture values and narrow placeholder shapes only: a real value such
+  # as `prod-test-AbCd1234567890`, `client-secret-2026`, or
+  # `test-password-2026` is not suppressed just because it contains a common
+  # word, while the documented test/demo fixtures stay quiet.
+  @placeholder_fixtures [
+    "correct-horse-battery",
+    "sk_live_abc123",
+    "a long password",
+    "correct horse battery staple",
+    "not-the-password",
+    "cadence-demo",
+    "delete-proposal-token",
+    "cad_paste_the_token_here",
+    "wjalrxutnfemi/k7mdeng/bpxrficyexamplekey"
+  ]
 
-  @placeholder_segments ~w(
-    example sample demo dummy fake placeholder redacted changeme change me
-    test valid password passwd secret token not the delete proposal
-    cadence cad paste here api key client
-  )
+  @placeholder_fixture_regex ~r/^(?:valid[_-])?password[_-]?\d+$/i
 
   @doc """
   Redact high-confidence secret patterns from `text`.
@@ -201,7 +220,10 @@ defmodule Cadence.Server.PublicContent do
         # An unquoted RHS that looks like a variable/function/env reference
         # (all letters, or starting with a sigil) is not a literal secret.
         fixture_value?(rhs) or
+          Regex.match?(@placeholder_suffix_regex, rhs) or
           String.contains?(rhs, ["\#{", "${", "%{", "<%"]) or
+          Regex.match?(~r/^\$?\$[A-Za-z_][A-Za-z0-9_]*$|^\$[A-Za-z_][A-Za-z0-9_]*$/, rhs) or
+          String.starts_with?(rhs, "$(") or
           (not quoted? and Regex.match?(~r/^[@$:#%]/, rhs)) or
           (not quoted? and not Regex.match?(~r/[0-9!@#$%^&*+\/=]/, rhs)) or
           Regex.match?(~r/(.)\1{5,}/, rhs) or
@@ -216,7 +238,6 @@ defmodule Cadence.Server.PublicContent do
     down = String.downcase(value)
 
     Regex.match?(@placeholder_suffix_regex, value) or
-      String.starts_with?(down, "ghp_demo") or
       Regex.match?(~r/(.)\1{5,}/, value) or
       sequential_fixture?(down)
   end
@@ -224,16 +245,7 @@ defmodule Cadence.Server.PublicContent do
   defp fixture_value?(rhs) do
     down = String.downcase(rhs)
 
-    if down in @placeholder_fixtures do
-      true
-    else
-      segments = Regex.scan(~r/[a-z]+|\d+/, down) |> List.flatten()
-
-      segments != [] and
-        Enum.all?(segments, fn segment ->
-          Regex.match?(~r/^\d+$/, segment) or segment in @placeholder_segments
-        end)
-    end
+    down in @placeholder_fixtures or Regex.match?(@placeholder_fixture_regex, down)
   end
 
   # Test fixtures and docs often use alphabet/number runs in token-shaped

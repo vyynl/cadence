@@ -78,7 +78,7 @@ defmodule Cadence.Server.ProposalView do
 
   @type review_result ::
           :none
-          | {:error, :missing_objects | :too_large | :quarantined}
+          | {:error, :missing_objects | :too_large | :quarantined | :isolated}
           | {:ok,
              %{
                files: [review_file()],
@@ -265,21 +265,25 @@ defmodule Cadence.Server.ProposalView do
   def review_diffs(%Project{}, %Proposal{kind: :promotion}, _opts), do: :none
 
   def review_diffs(%Project{} = project, %Proposal{} = proposal, opts) do
-    limits = review_limits(opts)
-    scan_limits = Portfolio.scan_limits()
-    ignore_patterns = project.ignore_patterns || []
-    repo = ProjectGit.open(project.id)
-    first_parent_sha = first_parent_commit(proposal)
+    if Incidents.blocking_proposal?(proposal.id) do
+      {:error, :isolated}
+    else
+      limits = review_limits(opts)
+      scan_limits = Portfolio.scan_limits()
+      ignore_patterns = project.ignore_patterns || []
+      repo = ProjectGit.open(project.id)
+      first_parent_sha = first_parent_commit(proposal)
 
-    with {:ok, result_blobs} <-
-           walk(repo, proposal.meld_commit_sha, scan_limits, ignore_patterns) do
-      if quarantined?(result_blobs) do
-        {:error, :quarantined}
-      else
-        case walk(repo, first_parent_sha, scan_limits, ignore_patterns) do
-          {:ok, parent_blobs} -> {:ok, review_diff(result_blobs, parent_blobs, limits)}
-          {:error, :too_large} -> {:error, :too_large}
-          {:error, _reason} -> {:error, :missing_objects}
+      with {:ok, result_blobs} <-
+             walk(repo, proposal.meld_commit_sha, scan_limits, ignore_patterns) do
+        if quarantined?(result_blobs) do
+          {:error, :quarantined}
+        else
+          case walk(repo, first_parent_sha, scan_limits, ignore_patterns) do
+            {:ok, parent_blobs} -> {:ok, review_diff(result_blobs, parent_blobs, limits)}
+            {:error, :too_large} -> {:error, :too_large}
+            {:error, _reason} -> {:error, :missing_objects}
+          end
         end
       end
     end

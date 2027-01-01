@@ -238,8 +238,11 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
                     · Reviewed by {identity(review.reviewer, @can_manage?)}
                   </span>
                 </p>
-                <p>
-                  <a class="link text-primary font-medium" href={~p"/proposals/#{review.proposal.token}"}>
+                <p :if={Portfolio.public?(@project)}>
+                  <a
+                    class="link text-primary font-medium"
+                    href={~p"/proposals/#{review.proposal.token}?public=1"}
+                  >
                     Public read-only link
                   </a>
                 </p>
@@ -514,6 +517,12 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
       |> load_review()
       |> then(&{:noreply, &1})
     else
+      socket =
+        case project do
+          %{} = project -> reload_project_event(socket, project.id)
+          _other -> socket
+        end
+
       {:noreply,
        put_flash(socket, :error, "Only the project owner or a granted approver may decide.")}
     end

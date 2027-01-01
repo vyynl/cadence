@@ -232,7 +232,13 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
                   </time>
                 </span>
 
-                <a class="public-link" href={~p"/proposals/#{proposal.token}"}>Public link</a>
+                <a
+                  :if={@project.visibility == :public}
+                  class="public-link"
+                  href={~p"/proposals/#{proposal.token}?public=1"}
+                >
+                  Public link
+                </a>
               </li>
             </ul>
           </.async_result>

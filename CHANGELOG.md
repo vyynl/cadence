@@ -182,6 +182,17 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- Secret assignment detection also catches underscore-prefixed env keys
+  (`OPENAI_API_KEY=`, `DATABASE_PASSWORD=`, `AWS_SECRET_ACCESS_KEY=`),
+  `sk-proj-*` keys, and quoted passphrases containing spaces, while narrowing
+  placeholder suppression to exact fixtures and `password<digits>` shapes so
+  plausible values like `client-secret-2026` still quarantine. `.env` filename
+  matching covers variants such as `prod.env.local` and `app.env.bak`.
+- Review workspace follow-ups: line diffs redact secrets on the removed parent
+  side as well as the result side, `review_diffs` fails closed while isolated,
+  private projects hide public links, `?public=1` gives members the explicit
+  public view instead of redirecting back, and a revoked approver's click
+  refreshes the page and removes the decision controls.
 - Generic secret assignment detection now catches quoted values with
   punctuation or no digits, unquoted base64-like values, and JSON-style quoted
   keys, while still ignoring code references (`System.get_env(...)`,
