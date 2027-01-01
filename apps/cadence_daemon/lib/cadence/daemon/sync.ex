@@ -24,7 +24,7 @@ defmodule Cadence.Daemon.Sync do
     Unions
   }
 
-  alias Cadence.Shared.{GitStore, Membership, Node, Project, UUID}
+  alias Cadence.Shared.{GitStore, Ignore, Membership, Node, Project, UUID}
   alias Cadence.Shared.Sync.{NodeCodec, PushPreferences, UploadObjectChunk}
 
   @permanent_statuses [400, 409, 410, 422]
@@ -405,17 +405,23 @@ defmodule Cadence.Daemon.Sync do
   defp newer_version?(incoming, current), do: DateTime.compare(incoming, current) == :gt
 
   defp provision_if_needed(project) do
-    cond do
-      SyncLedger.provisioned?(project.id) ->
-        :ok
+    patterns = Env.ignore_names()
 
+    cond do
       SyncLedger.server_deleted?(project.id) ->
         {:error, {:http, 410, %{"error" => "project was deleted"}}}
 
-      true ->
-        case SyncClient.provision(project) do
-          {:ok, _server_project} ->
+      not SyncLedger.provisioned?(project.id) or
+          not SyncLedger.ignore_patterns_synced?(project.id, patterns) ->
+        case SyncClient.provision(project, ignore_patterns: patterns) do
+          {:ok, server_project} ->
             SyncLedger.mark_provisioned(project.id)
+
+            if server_acknowledged_ignore_patterns?(server_project, patterns) do
+              SyncLedger.mark_ignore_patterns_synced(project.id, patterns)
+            end
+
+            :ok
 
           {:error, {:http, 410, _body} = error} ->
             SyncLedger.mark_server_deleted(project.id)
@@ -424,8 +430,21 @@ defmodule Cadence.Daemon.Sync do
           {:error, reason} ->
             {:error, reason}
         end
+
+      true ->
+        :ok
     end
   end
+
+  # Older servers ignore the unknown `ignore_patterns` field and omit it from
+  # the response; only record the digest when every local pattern was echoed.
+  defp server_acknowledged_ignore_patterns?(%{"ignore_patterns" => server_patterns}, patterns)
+       when is_list(server_patterns) do
+    accepted = Ignore.normalize(server_patterns)
+    Enum.all?(patterns, &(&1 in accepted))
+  end
+
+  defp server_acknowledged_ignore_patterns?(_server_project, _patterns), do: false
 
   @upload_batch_base 512
   @chunk_envelope_bytes 384

@@ -2,7 +2,7 @@ defmodule Cadence.Daemon.API.RouterTest do
   use ExUnit.Case, async: false
 
   alias Cadence.Daemon.API.Router
-  alias Cadence.Daemon.{DocQueue, ProjectLocation, Repo, SyncLedger, SyncPending, Unions}
+  alias Cadence.Daemon.{DocQueue, Env, ProjectLocation, Repo, SyncLedger, SyncPending, Unions}
   alias Cadence.Shared.{GitStore, Membership, Node, Project}
 
   @schema """
@@ -852,6 +852,7 @@ defmodule Cadence.Daemon.API.RouterTest do
   defp configure_sync!(project) do
     {:ok, _user_id} = SyncLedger.put_server_user_id(Ecto.UUID.generate())
     :ok = SyncLedger.mark_provisioned(project.id)
+    :ok = SyncLedger.mark_ignore_patterns_synced(project.id, Env.ignore_names())
 
     Application.put_env(:cadence_daemon, :server_url, "http://server.test")
     Application.put_env(:cadence_daemon, :auth_token, "test-token")

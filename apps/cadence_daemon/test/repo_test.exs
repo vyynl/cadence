@@ -20,6 +20,7 @@ defmodule Cadence.Daemon.RepoTest do
 
     assert project.id
     assert project.visibility == :public
+    assert Repo.get!(Project, project.id).ignore_patterns == []
 
     {:ok, node} =
       %{

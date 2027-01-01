@@ -7,13 +7,22 @@ defmodule Cadence.Daemon.Env do
   `Application.get_env/3`.
   """
 
+  alias Cadence.Shared.Ignore
+
   @doc "The local user's UUID, used as a node's `created_by` and the owner id."
   @spec local_user_id() :: Ecto.UUID.t() | nil
   def local_user_id, do: Application.get_env(:cadence_daemon, :local_user_id)
 
-  @doc "Entry names skipped when snapshotting a working tree (`.git` is always skipped)."
+  @doc """
+  Entry names skipped when snapshotting a working tree (`.git` is always
+  skipped), normalized for deterministic server sync.
+  """
   @spec ignore_names() :: [String.t()]
-  def ignore_names, do: Application.get_env(:cadence_daemon, :ignore, [])
+  def ignore_names do
+    :cadence_daemon
+    |> Application.get_env(:ignore, [])
+    |> Ignore.normalize_bounded()
+  end
 
   @doc "Idle time before a watched snapshot commits, in milliseconds (default 30 minutes)."
   @spec watch_debounce_ms() :: pos_integer()

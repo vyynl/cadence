@@ -5,7 +5,7 @@ defmodule Cadence.Server.ProposalsTest do
   import Ecto.Query
 
   alias Cadence.Server.{Incident, Incidents, ProjectGit, Proposal, Proposals, Repo}
-  alias Cadence.Shared.{GitStore, Node}
+  alias Cadence.Shared.{GitStore, Node, Project}
 
   setup do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: false)
@@ -284,6 +284,31 @@ defmodule Cadence.Server.ProposalsTest do
       assert Proposals.result_integrity(project.id, proposal) == :ok
 
       assert Proposals.result_integrity(project.id, proposal, max_files: 0) ==
+               {:error, :too_large}
+    end
+
+    test "ignored patterns keep ignored files out of the integrity scan caps" do
+      owner = Ecto.UUID.generate()
+      project = project(owner, %{ignore_patterns: ["*.db*"]})
+      membership(project, owner, :owner)
+
+      result =
+        snapshot_tree(
+          project,
+          %{"a.txt" => "a", "big.db" => String.duplicate("x", 100_000)},
+          "ignored cap result"
+        )
+
+      proposal = meld_struct(project, result)
+
+      assert Proposals.result_integrity(project.id, proposal, max_bytes: 100) == :ok
+
+      {:ok, _updated} =
+        project
+        |> Project.changeset(%{ignore_patterns: []})
+        |> Repo.update()
+
+      assert Proposals.result_integrity(project.id, proposal, max_bytes: 100) ==
                {:error, :too_large}
     end
 

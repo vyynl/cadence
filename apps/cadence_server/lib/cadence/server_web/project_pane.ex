@@ -328,6 +328,8 @@ defmodule Cadence.ServerWeb.ProjectPane do
   Toggle the unfiltered (raw) view for the selected node (owner/trusted only).
   """
   def toggle_raw(socket) do
+    socket = refresh_project(socket)
+
     case {socket.assigns.can_manage?, socket.assigns.project, socket.assigns.selected_node} do
       {true, %Project{} = project, %Node{} = selected_node} ->
         raw_view? = !socket.assigns.raw_view?
@@ -359,6 +361,8 @@ defmodule Cadence.ServerWeb.ProjectPane do
   Start a Docker action run and navigate to its page (owner/trusted only).
   """
   def run_action(socket, action_name) do
+    socket = refresh_project(socket)
+
     case {socket.assigns.project, socket.assigns.selected_node, socket.assigns[:current_user]} do
       {%Project{} = project, %Node{} = node, %{id: user_id}} ->
         # Mount/handle_params authorization is not enough: re-read the membership
@@ -424,6 +428,7 @@ defmodule Cadence.ServerWeb.ProjectPane do
   same-key event retries a scan that previously failed.
   """
   def incidents_changed(socket, project_id, node_id) do
+    socket = refresh_project(socket)
     project = socket.assigns.project
     selected = socket.assigns.selected_node
 
@@ -648,8 +653,20 @@ defmodule Cadence.ServerWeb.ProjectPane do
   # plus the mutable half (an open critical node incident), so the cache is
   # keyed on every input that can change the answer.
   defp quarantine_key(project, node) do
-    {node.id, Incidents.blocking_node?(project.id, node.id)}
+    {node.id, Incidents.blocking_node?(project.id, node.id), project.ignore_patterns || []}
   end
+
+  # Project metadata (notably ignore_patterns) can change from a daemon sync
+  # while this LiveView stays open; event handlers that re-read snapshots or
+  # re-derive quarantine must use the fresh row rather than the mount copy.
+  defp refresh_project(%{assigns: %{project: %Project{id: id}}} = socket) do
+    case Portfolio.get_project(id) do
+      {:ok, fresh} -> assign(socket, :project, fresh)
+      _other -> socket
+    end
+  end
+
+  defp refresh_project(socket), do: socket
 
   defp load_repo(socket, _project, nil, _params, _action), do: clear_repo(socket)
 

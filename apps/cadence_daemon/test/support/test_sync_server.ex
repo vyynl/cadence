@@ -12,6 +12,8 @@ defmodule Cadence.Daemon.TestSyncServer do
       %{
         user_id: user_id,
         projects: %{},
+        ignore_patterns: %{},
+        echo_ignore_patterns: true,
         nodes: [],
         preferences: %{},
         next_seq: 1,
@@ -32,7 +34,8 @@ defmodule Cadence.Daemon.TestSyncServer do
         upload_chunks: 0,
         upload_limit: nil,
         chunk_staging: %{},
-        reject_empty_push: false
+        reject_empty_push: false,
+        last_provision: nil
       }
     end)
   end
@@ -117,6 +120,14 @@ defmodule Cadence.Daemon.TestSyncServer do
   @doc "Number of `/sync/projects` requests received."
   def provision_calls(server), do: Agent.get(server, & &1.provision_calls)
 
+  @doc "The last `/sync/projects` project payload received, or `nil`."
+  def last_provision(server), do: Agent.get(server, & &1.last_provision)
+
+  @doc "Models an older server that omits `ignore_patterns` from provision responses."
+  def omit_ignore_patterns(server) do
+    Agent.update(server, &%{&1 | echo_ignore_patterns: false})
+  end
+
   @doc "Number of `/sync/objects/exists` requests received."
   def exists_calls(server), do: Agent.get(server, & &1.exists_calls)
 
@@ -172,23 +183,48 @@ defmodule Cadence.Daemon.TestSyncServer do
 
   defp route(server, %{method: "POST", request_path: "/sync/projects"} = conn) do
     project = conn.body_params["project"] || %{}
+    Agent.update(server, &%{&1 | last_provision: project})
+
+    incoming =
+      case project["ignore_patterns"] do
+        patterns when is_list(patterns) -> patterns
+        _other -> []
+      end
 
     with {:ok, id} <- project_id(project["id"]),
          name when is_binary(name) and name != "" <- project["name"],
          slug when is_binary(slug) and slug != "" <- project["slug"] do
-      {status, stored} =
+      {status, response} =
         Agent.get_and_update(server, fn state ->
-          case Map.get(state.projects, id) do
-            nil ->
-              stored = %{"id" => id, "name" => name, "slug" => slug, "owner_id" => state.user_id}
-              {{201, stored}, %{state | projects: Map.put(state.projects, id, stored)}}
+          existing? = Map.has_key?(state.projects, id)
 
-            existing ->
-              {{200, existing}, state}
-          end
+          patterns =
+            Cadence.Shared.Ignore.normalize_bounded(
+              Map.get(state.ignore_patterns, id, []) ++ incoming
+            )
+
+          stored = %{
+            "id" => id,
+            "name" => name,
+            "slug" => slug,
+            "owner_id" => state.user_id,
+            "ignore_patterns" => patterns
+          }
+
+          response =
+            if state.echo_ignore_patterns, do: stored, else: Map.delete(stored, "ignore_patterns")
+
+          {
+            {if(existing?, do: 200, else: 201), response},
+            %{
+              state
+              | projects: Map.put(state.projects, id, stored),
+                ignore_patterns: Map.put(state.ignore_patterns, id, patterns)
+            }
+          }
         end)
 
-      json(conn, status, %{project: stored})
+      json(conn, status, %{project: response})
     else
       _ -> json(conn, 422, %{"error" => "invalid project"})
     end

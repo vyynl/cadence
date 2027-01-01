@@ -188,11 +188,16 @@ defmodule Cadence.Server.Actions do
   defp check_node(%Project{id: project_id}, %Node{project_id: project_id}), do: :ok
   defp check_node(_project, _node), do: {:error, :not_found}
 
-  defp read_manifest(%Project{id: project_id}, %Node{git_commit_sha: sha}) do
+  defp read_manifest(%Project{id: project_id, ignore_patterns: ignore_patterns}, %Node{
+         git_commit_sha: sha
+       }) do
     max_bytes = config_int(:actions_max_manifest_bytes, Manifest.default_max_bytes())
     repo = ProjectGit.open(project_id)
 
-    case GitStore.read_path(repo, sha, @manifest_path, max_bytes: max_bytes) do
+    case GitStore.read_path(repo, sha, @manifest_path,
+           max_bytes: max_bytes,
+           ignore: ignore_patterns
+         ) do
       {:ok, json} ->
         Manifest.parse(json,
           max_bytes: max_bytes,

@@ -591,7 +591,8 @@ defmodule Cadence.Server.Search do
             project.id,
             node.git_commit_sha,
             limits.max_files,
-            limits.max_bytes
+            limits.max_bytes,
+            project.ignore_patterns || []
           }
 
           case SearchCache.get(key) do
@@ -599,7 +600,7 @@ defmodule Cadence.Server.Search do
               docs
 
             :miss ->
-              docs = build_docs(project.id, node, limits)
+              docs = build_docs(project, node, limits)
               SearchCache.put(key, docs)
               docs
           end
@@ -607,10 +608,11 @@ defmodule Cadence.Server.Search do
     end
   end
 
-  defp build_docs(project_id, node, limits) do
-    case GitStore.walk_blobs(ProjectGit.open(project_id), node.git_commit_sha,
+  defp build_docs(project, node, limits) do
+    case GitStore.walk_blobs(ProjectGit.open(project.id), node.git_commit_sha,
            max_files: limits.max_files,
-           max_bytes: limits.max_bytes
+           max_bytes: limits.max_bytes,
+           ignore: project.ignore_patterns
          ) do
       {:ok, blobs} ->
         if PublicContent.quarantine?(blobs) do

@@ -9,7 +9,7 @@ defmodule Cadence.Server.ProposalCache do
 
   The key is therefore content-derived:
   `{project_id, result_commit_sha, first_parent_sha, max_files,
-  scan_max_files, scan_max_bytes}`. The value is the already-filtered payload
+  scan_max_files, scan_max_bytes, ignore_patterns}`. The value is the already-filtered payload
   (`quarantined?`, `truncated?`, `hidden_count`, `summary`, `files`) — paths and
   statuses only, never file content, so the §7.6 filtering contract is
   unchanged by caching. Errors and promotions (`:none`) are never stored.

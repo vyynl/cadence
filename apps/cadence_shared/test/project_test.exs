@@ -55,6 +55,34 @@ defmodule Cadence.Shared.ProjectTest do
       assert errors_on(invalid, :visibility) != []
     end
 
+    test "normalizes ignore patterns and validates their shape" do
+      default = Project.changeset(@valid_attrs)
+      assert Ecto.Changeset.get_field(default, :ignore_patterns) == []
+
+      changeset =
+        Project.changeset(
+          Map.put(@valid_attrs, :ignore_patterns, [" *.db* ", "_build", "", "_build"])
+        )
+
+      assert changeset.valid?
+      assert Ecto.Changeset.get_change(changeset, :ignore_patterns) == ["*.db*", "_build"]
+
+      non_string =
+        Project.changeset(Map.put(@valid_attrs, :ignore_patterns, ["ok", 123]))
+
+      refute non_string.valid?
+
+      too_long =
+        Project.changeset(Map.put(@valid_attrs, :ignore_patterns, [String.duplicate("a", 201)]))
+
+      refute too_long.valid?
+
+      too_many =
+        Project.changeset(Map.put(@valid_attrs, :ignore_patterns, Enum.map(1..501, &"p#{&1}")))
+
+      refute too_many.valid?
+    end
+
     test "normalizes the primer description and limits it to 240 characters" do
       changeset = Project.changeset(Map.put(@valid_attrs, :description, "  A short\n  primer.  "))
 

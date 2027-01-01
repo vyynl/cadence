@@ -167,6 +167,31 @@ defmodule Cadence.Daemon.SyncClientTest do
     assert {:ok, %{"id" => ^project_id}} = SyncClient.provision(project)
   end
 
+  test "provision/2 includes normalized ignore patterns" do
+    configure()
+    project_id = Ecto.UUID.generate()
+
+    project = %Project{
+      id: project_id,
+      name: "My Project",
+      slug: "my-project",
+      owner_id: Ecto.UUID.generate(),
+      created_at: DateTime.utc_now()
+    }
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      assert conn.method == "POST"
+      assert conn.request_path == "/sync/projects"
+
+      assert conn.body_params["project"]["ignore_patterns"] == ["*.db*", "_build", "deps"]
+
+      Req.Test.json(conn, %{project: %{id: project_id, name: "My Project", slug: "my-project"}})
+    end)
+
+    assert {:ok, %{"id" => ^project_id}} =
+             SyncClient.provision(project, ignore_patterns: ["deps", " *.db* ", "_build", "deps"])
+  end
+
   test "returns HTTP errors without retrying" do
     configure()
 

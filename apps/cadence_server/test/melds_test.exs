@@ -14,7 +14,7 @@ defmodule Cadence.Server.MeldsTest do
     TestMeldLLM
   }
 
-  alias Cadence.Shared.{GitStore, Node}
+  alias Cadence.Shared.{GitStore, Node, Project}
 
   @keys [
     :meld_timeout_ms,
@@ -80,6 +80,32 @@ defmodule Cadence.Server.MeldsTest do
       assert TestMeldLLM.calls() == 0
       assert Repo.aggregate(Node, :count) == before
 
+      assert {:ok, result} = ProposalView.result(project, proposal)
+      assert result.files == []
+    end
+
+    test "ignored parent paths are omitted from the meld" do
+      {owner, project} = owner_project()
+
+      {:ok, project} =
+        project
+        |> Project.changeset(%{ignore_patterns: ["*.db*"]})
+        |> Repo.update()
+
+      [parent_a, parent_b] =
+        parents(
+          project,
+          %{"app.txt" => "same", "old.db" => "one"},
+          %{"app.txt" => "same", "old.db" => "two"}
+        )
+
+      assert {:ok, proposal} =
+               Melds.propose(actor(owner), project.id, [parent_a.id, parent_b.id])
+
+      meta = proposal.result_metadata
+      assert meta["conflict_count"] == 0
+      assert meta["file_count"] == 1
+      assert TestMeldLLM.calls() == 0
       assert {:ok, result} = ProposalView.result(project, proposal)
       assert result.files == []
     end

@@ -96,6 +96,7 @@ defmodule Cadence.ServerWeb.SyncController do
       id: project.id,
       name: project.name,
       slug: project.slug,
+      ignore_patterns: project.ignore_patterns || [],
       owner_id: project.owner_id,
       created_at: project.created_at
     }

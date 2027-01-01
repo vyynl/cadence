@@ -1129,6 +1129,41 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
       assert admin_html =~ ~s(phx-click="toggle_visibility")
     end
 
+    test "project ignore patterns hide ignored historical files in tree, blob, and raw view",
+         %{conn: conn} do
+      owner = seed_user("ignored-owner@example.com", "Ignored Owner")
+      project = insert_project("ignored-history", owner.id)
+      insert_membership(project, owner, :owner)
+
+      {:ok, project} =
+        project
+        |> Project.changeset(%{ignore_patterns: ["backups", "*.db*"]})
+        |> Repo.update()
+
+      node =
+        insert_node(
+          project,
+          %{message: "ignored snapshot", flags: [:functioning]},
+          %{
+            "README.md" => "# Visible\n",
+            "mise_dev.db" => "hidden db\n",
+            "backups/old.txt" => "hidden backup\n"
+          }
+        )
+
+      {:ok, view, html} =
+        live(signed_conn(conn, owner), "/p/ignored-history/n/#{node.id}")
+
+      assert html =~ "README.md"
+      refute html =~ "mise_dev.db"
+      refute html =~ "backups"
+
+      render_click(view, "toggle_raw", %{})
+      blob_html = render_patch(view, "/p/ignored-history/n/#{node.id}/blob/mise_dev.db")
+      assert blob_html =~ "File not found."
+      refute blob_html =~ "hidden db"
+    end
+
     test "owners can pin and unpin nodes and see members", %{
       conn: conn,
       owner: owner,

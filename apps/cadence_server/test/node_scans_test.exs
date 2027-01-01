@@ -54,6 +54,21 @@ defmodule Cadence.Server.NodeScansTest do
       assert incident.details["patterns"] == []
     end
 
+    test "ignored secret-bearing paths do not open an incident" do
+      project =
+        project(Ecto.UUID.generate(), %{ignore_patterns: ["*.db*", "backups"]})
+
+      node =
+        node_with_snapshot(project, %{
+          "README.md" => "# Clean\n",
+          "mise.db" => "token: #{@secret}\n",
+          "backups/key.txt" => "token: #{@secret}\n"
+        })
+
+      assert :ok = NodeScans.scan_node(project.id, node)
+      assert open_incidents(project) == []
+    end
+
     test "opens nothing for a clean snapshot" do
       project = project(Ecto.UUID.generate())
 

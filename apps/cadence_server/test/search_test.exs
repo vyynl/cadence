@@ -4,6 +4,7 @@ defmodule Cadence.Server.SearchTest do
   import Cadence.ServerFixtures
 
   alias Cadence.Server.{Repo, Search, SearchCache}
+  alias Cadence.Shared.Project
 
   setup do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: false)
@@ -113,6 +114,31 @@ defmodule Cadence.Server.SearchTest do
       member_projects = Search.suggest("hidden", viewer: %{id: owner_id})
       project_items = Enum.find(member_projects.groups, &(&1.kind == "projects")).items
       assert Enum.any?(project_items, &(&1.slug == "hidden-search"))
+    end
+
+    test "ignored patterns exclude historical content and bypass stale cached indexes" do
+      project = project(Ecto.UUID.generate(), %{name: "Ignored", slug: "ignored"})
+
+      node_with_snapshot(
+        project,
+        %{
+          "README.md" => "# Docs\n",
+          "mise_dev.db" => "unique leakphrase here\n"
+        },
+        %{message: "Docs", flags: [:functioning], created_at: @t0}
+      )
+
+      before = Search.suggest("leakphrase")
+      assert Enum.any?(group(before, "contents").items, &(&1.path == "mise_dev.db"))
+
+      {:ok, _updated} =
+        project
+        |> Project.changeset(%{ignore_patterns: ["*.db*"]})
+        |> Repo.update()
+
+      after_update = Search.suggest("leakphrase")
+      assert is_nil(group(after_update, "contents"))
+      refute inspect(after_update) =~ "mise_dev.db"
     end
 
     test "single-character queries return no results" do

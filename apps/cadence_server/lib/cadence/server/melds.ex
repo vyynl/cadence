@@ -432,7 +432,8 @@ defmodule Cadence.Server.Melds do
     |> Enum.reduce_while({:ok, []}, fn parent, {:ok, acc} ->
       case GitStore.walk_blobs(repo, parent.git_commit_sha,
              max_files: max_files,
-             max_bytes: max_bytes
+             max_bytes: max_bytes,
+             ignore: project.ignore_patterns
            ) do
         {:ok, blobs} ->
           files =

@@ -834,6 +834,61 @@ defmodule Cadence.Server.PortfolioTest do
       node = insert_node_with_files(project, %{message: "no readme"}, %{"a.txt" => "a\n"})
       assert {:error, :not_found} = Portfolio.read_readme(project, node)
     end
+
+    test "ignored patterns retroactively hide paths in filtered and raw views" do
+      project =
+        insert_project_with_attrs("ignored-paths", %{
+          ignore_patterns: ["backups", "*.db*", ".env"]
+        })
+
+      node =
+        insert_node_with_files(project, %{message: "ignored"}, %{
+          "README.md" => "# Visible\n",
+          "src/app.ex" => "app\n",
+          "mise_dev.db" => "db\n",
+          "backups/old.txt" => "old\n",
+          ".env" => "SECRET=1\n"
+        })
+
+      assert {:ok, dir} = Portfolio.list_dir(project, node, "")
+      assert Enum.map(dir.entries, & &1.name) == ["src", "README.md"]
+      assert dir.hidden_count == 0
+
+      assert {:ok, raw_dir} = Portfolio.list_dir(project, node, "", filter: false)
+      assert Enum.map(raw_dir.entries, & &1.name) == ["src", "README.md"]
+
+      assert {:error, :not_found} = Portfolio.list_dir(project, node, "backups")
+      assert {:error, :not_found} = Portfolio.read_file(project, node, "mise_dev.db")
+
+      assert {:error, :not_found} = Portfolio.read_file(project, node, ".env")
+      assert {:error, :not_found} = Portfolio.read_file(project, node, ".env", filter: false)
+      assert Portfolio.quarantine_status(project, node) == :ok
+
+      assert {:ok, file} = Portfolio.read_file(project, node, "src/app.ex", filter: false)
+      assert file.content == "app\n"
+    end
+
+    test "ignored patterns skip ignored README candidates" do
+      project =
+        insert_project_with_attrs("ignored-readme", %{ignore_patterns: ["README.md"]})
+
+      node =
+        insert_node_with_files(project, %{message: "fallback readme"}, %{
+          "README.md" => "# Hidden\n",
+          "README.txt" => "fallback\n"
+        })
+
+      assert {:ok, readme} = Portfolio.read_readme(project, node)
+      assert readme.name == "README.txt"
+      assert readme.markdown == "fallback\n"
+
+      only_ignored =
+        insert_node_with_files(project, %{message: "only ignored readme"}, %{
+          "README.md" => "# Hidden\n"
+        })
+
+      assert {:error, :not_found} = Portfolio.read_readme(project, only_ignored)
+    end
   end
 
   describe "membership_for/2" do

@@ -8,6 +8,18 @@ Notable changes to Cadence. The format follows
 
 ### Added
 
+- Retroactive `CAD_IGNORE` filtering: daemons now report their normalized
+  `CAD_IGNORE` patterns to the server during project provisioning, and the
+  server stores a monotonic per-project union (`projects.ignore_patterns`).
+  Matching basenames and `*`/`?` globs are treated as absent from every past
+  node across repository trees/files/READMEs, global search, proposal results
+  and integrity scans, meld parent walks, action staging, quarantine scans, and
+  the authenticated raw view — even though immutable snapshots are not
+  rewritten. Adding a pattern to the daemon config and restarting/syncing
+  retroactively hides those files from already-published history; removing a
+  pattern does not restore them. Pre-existing open critical incidents still
+  require explicit resolution, whose re-scan now passes when only ignored paths
+  were risky. No new environment variables.
 - Project visibility and deletion: projects now have a `visibility`
   (`public` default or `private`) controlled by owners and site admins from the
   project header next to the primer and Star controls, with a private badge in

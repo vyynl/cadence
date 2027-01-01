@@ -202,7 +202,8 @@ defmodule Cadence.Server.Proposals do
          {:ok, _blobs} <-
            GitStore.walk_blobs(repo, commit_sha,
              max_files: limits.max_files,
-             max_bytes: limits.max_bytes
+             max_bytes: limits.max_bytes,
+             ignore: project_ignore_patterns(project_id)
            ) do
       :ok
     else
@@ -225,7 +226,8 @@ defmodule Cadence.Server.Proposals do
 
     case GitStore.walk_blobs(repo, commit_sha,
            max_files: Keyword.get(opts, :max_files, limits.max_files),
-           max_bytes: Keyword.get(opts, :max_bytes, limits.max_bytes)
+           max_bytes: Keyword.get(opts, :max_bytes, limits.max_bytes),
+           ignore: project_ignore_patterns(project_id)
          ) do
       {:ok, _blobs} -> check_result_tree(repo, commit_sha, result_tree_sha)
       {:error, :too_many_files} -> {:error, :too_large}
@@ -582,6 +584,15 @@ defmodule Cadence.Server.Proposals do
   end
 
   defp cast_sha(_sha), do: {:error, :not_a_commit}
+
+  defp project_ignore_patterns(project_id) do
+    with {:ok, id} <- UUID.cast(project_id),
+         %Project{ignore_patterns: patterns} <- Repo.get(Project, id) do
+      patterns || []
+    else
+      _other -> []
+    end
+  end
 
   defp validate_references(changeset, project_id) do
     case Ecto.Changeset.get_field(changeset, :kind) do

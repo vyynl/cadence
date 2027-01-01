@@ -28,9 +28,14 @@ defmodule Cadence.Server.Actions.Staging do
   `write/2`, so a secret-bearing snapshot is never materialized on the action
   volume.
   """
-  @spec walk(GitStore.t(), String.t(), caps()) :: {:ok, [blob()]} | {:error, atom()}
-  def walk(repo, commit_sha, %{max_files: max_files, max_bytes: max_bytes}) do
-    GitStore.walk_blobs(repo, commit_sha, max_files: max_files, max_bytes: max_bytes)
+  @spec walk(GitStore.t(), String.t(), caps(), keyword()) ::
+          {:ok, [blob()]} | {:error, atom()}
+  def walk(repo, commit_sha, %{max_files: max_files, max_bytes: max_bytes}, opts \\ []) do
+    GitStore.walk_blobs(repo, commit_sha,
+      max_files: max_files,
+      max_bytes: max_bytes,
+      ignore: Keyword.get(opts, :ignore, [])
+    )
   end
 
   @doc "Write walked blobs under `dest`, replacing any previous run directory."
@@ -54,11 +59,11 @@ defmodule Cadence.Server.Actions.Staging do
     end
   end
 
-  @doc "`walk/3` then `write/2` (convenience for callers that already scanned)."
-  @spec stage(GitStore.t(), String.t(), Path.t(), caps()) ::
+  @doc "`walk/4` then `write/2` (convenience for callers that already scanned)."
+  @spec stage(GitStore.t(), String.t(), Path.t(), caps(), keyword()) ::
           {:ok, [blob()]} | {:error, error()}
-  def stage(repo, commit_sha, dest, caps) do
-    with {:ok, blobs} <- walk(repo, commit_sha, caps),
+  def stage(repo, commit_sha, dest, caps, opts \\ []) do
+    with {:ok, blobs} <- walk(repo, commit_sha, caps, opts),
          :ok <- write(blobs, dest) do
       {:ok, blobs}
     end

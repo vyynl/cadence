@@ -46,6 +46,30 @@ defmodule Cadence.Server.Actions.StagingTest do
       assert File.read!(Path.join(dest, "src/app.ex")) == "defmodule App do\nend\n"
     end
 
+    test "omits ignored paths from the staged snapshot", %{base: base} do
+      repo = ProjectGit.init(Ecto.UUID.generate())
+
+      commit =
+        write_commit(repo, %{
+          "Dockerfile" => "FROM alpine:3.20\n",
+          "old.db" => "ignored against the cap\n"
+        })
+
+      dest = Path.join(base, "code")
+
+      assert {:ok, blobs} =
+               Staging.stage(
+                 repo,
+                 commit,
+                 dest,
+                 %{max_files: 1, max_bytes: 1_000_000},
+                 ignore: ["*.db*"]
+               )
+
+      assert Enum.map(blobs, & &1.path) == ["Dockerfile"]
+      refute File.exists?(Path.join(dest, "old.db"))
+    end
+
     test "replaces stale destination content", %{repo: repo, commit: commit, base: base} do
       dest = Path.join(base, "code")
       File.mkdir_p!(dest)

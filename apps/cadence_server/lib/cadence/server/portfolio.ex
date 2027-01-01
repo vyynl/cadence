@@ -9,7 +9,7 @@ defmodule Cadence.Server.Portfolio do
   import Ecto.Query
 
   alias Cadence.Server.{Accounts, Authorization, Incidents, ProjectGit, PublicContent, Repo}
-  alias Cadence.Shared.{GitStore, Membership, Node, Project, UUID}
+  alias Cadence.Shared.{GitStore, Ignore, Membership, Node, Project, UUID}
 
   @doc "Fetch a project by its URL slug."
   @spec get_project_by_slug(String.t()) :: {:ok, Project.t()} | {:error, :not_found}
@@ -564,7 +564,8 @@ defmodule Cadence.Server.Portfolio do
 
     case GitStore.walk_blobs(repo(project), node.git_commit_sha,
            max_files: max_files,
-           max_bytes: max_bytes
+           max_bytes: max_bytes,
+           ignore: project.ignore_patterns
          ) do
       {:ok, blobs} ->
         {:ok, if(PublicContent.quarantine?(blobs), do: :quarantined, else: :ok)}
@@ -602,7 +603,10 @@ defmodule Cadence.Server.Portfolio do
     filtered? = Keyword.get(opts, :filter, true)
     path = path || ""
 
-    case GitStore.list_path(repo(project), node.git_commit_sha, path, max_entries: max_entries) do
+    case GitStore.list_path(repo(project), node.git_commit_sha, path,
+           max_entries: max_entries,
+           ignore: project.ignore_patterns
+         ) do
       {:ok, entries, truncated?} ->
         {visible, hidden_count} =
           if filtered?, do: PublicContent.filter_entries(entries), else: {entries, 0}
@@ -633,47 +637,63 @@ defmodule Cadence.Server.Portfolio do
   def read_file(project, node, path, opts) when is_binary(path) do
     filtered? = Keyword.get(opts, :filter, true)
 
-    if filtered? and PublicContent.sensitive_path?(path) and
-         not PublicContent.allowed_sensitive_path?(path) do
-      {:error, :hidden}
-    else
-      max_bytes = Keyword.get(opts, :max_bytes) || config_int(:file_max_bytes, 524_288)
-      max_lines = Keyword.get(opts, :max_lines) || config_int(:file_max_lines, 2000)
+    ignored? =
+      path
+      |> Ignore.ignored_path?(Ignore.compile(project.ignore_patterns))
 
-      case GitStore.read_path(repo(project), node.git_commit_sha, path, max_bytes: max_bytes) do
-        {:ok, content} ->
-          if PublicContent.binary?(content) do
-            {:ok, %{path: path, content: nil, binary?: true, truncated?: false, redacted?: false}}
-          else
-            {rendered, findings} =
-              if filtered? do
-                PublicContent.redact(content)
-              else
-                {content, []}
-              end
+    cond do
+      ignored? ->
+        {:error, :not_found}
 
-            {display, lines_truncated?} = truncate_lines(rendered, max_lines)
+      filtered? and PublicContent.sensitive_path?(path) and
+          not PublicContent.allowed_sensitive_path?(path) ->
+        {:error, :hidden}
 
-            {:ok,
-             %{
-               path: path,
-               content: display,
-               binary?: false,
-               truncated?: lines_truncated?,
-               redacted?: findings != []
-             }}
-          end
-
-        {:error, :too_large} ->
-          {:ok, %{path: path, content: nil, binary?: false, truncated?: true, redacted?: false}}
-
-        {:error, _reason} ->
-          {:error, :not_found}
-      end
+      true ->
+        do_read_file(project, node, path, filtered?, opts)
     end
   end
 
   def read_file(_project, _node, _path, _opts), do: {:error, :not_found}
+
+  defp do_read_file(project, node, path, filtered?, opts) do
+    max_bytes = Keyword.get(opts, :max_bytes) || config_int(:file_max_bytes, 524_288)
+    max_lines = Keyword.get(opts, :max_lines) || config_int(:file_max_lines, 2000)
+
+    case GitStore.read_path(repo(project), node.git_commit_sha, path,
+           max_bytes: max_bytes,
+           ignore: project.ignore_patterns
+         ) do
+      {:ok, content} ->
+        if PublicContent.binary?(content) do
+          {:ok, %{path: path, content: nil, binary?: true, truncated?: false, redacted?: false}}
+        else
+          {rendered, findings} =
+            if filtered? do
+              PublicContent.redact(content)
+            else
+              {content, []}
+            end
+
+          {display, lines_truncated?} = truncate_lines(rendered, max_lines)
+
+          {:ok,
+           %{
+             path: path,
+             content: display,
+             binary?: false,
+             truncated?: lines_truncated?,
+             redacted?: findings != []
+           }}
+        end
+
+      {:error, :too_large} ->
+        {:ok, %{path: path, content: nil, binary?: false, truncated?: true, redacted?: false}}
+
+      {:error, _reason} ->
+        {:error, :not_found}
+    end
+  end
 
   @doc """
   Read the root README from a node's snapshot and redact it.
@@ -688,18 +708,31 @@ defmodule Cadence.Server.Portfolio do
     repo = repo(project)
 
     result =
-      Enum.find_value(readme_candidates(repo, node.git_commit_sha), fn name ->
-        case read_readme_candidate(repo, node.git_commit_sha, name, max_bytes, filtered?) do
-          :not_found -> nil
-          {:ok, _readme} = ok -> ok
+      Enum.find_value(
+        readme_candidates(repo, node.git_commit_sha, project.ignore_patterns),
+        fn name ->
+          case read_readme_candidate(
+                 repo,
+                 node.git_commit_sha,
+                 name,
+                 max_bytes,
+                 filtered?,
+                 project.ignore_patterns
+               ) do
+            :not_found -> nil
+            {:ok, _readme} = ok -> ok
+          end
         end
-      end)
+      )
 
     result || {:error, :not_found}
   end
 
-  defp readme_candidates(repo, commit_sha) do
-    case GitStore.list_path(repo, commit_sha, "", max_entries: 1000) do
+  defp readme_candidates(repo, commit_sha, ignore_patterns) do
+    case GitStore.list_path(repo, commit_sha, "",
+           max_entries: 1000,
+           ignore: ignore_patterns
+         ) do
       {:ok, entries, _truncated?} ->
         entries
         |> Enum.filter(fn entry ->
@@ -723,12 +756,15 @@ defmodule Cadence.Server.Portfolio do
     end
   end
 
-  defp read_readme_candidate(repo, commit_sha, name, max_bytes, filtered?) do
+  defp read_readme_candidate(repo, commit_sha, name, max_bytes, filtered?, ignore_patterns) do
     if filtered? and PublicContent.sensitive_path?(name) and
          not PublicContent.allowed_sensitive_path?(name) do
       :not_found
     else
-      case GitStore.read_path(repo, commit_sha, name, max_bytes: max_bytes) do
+      case GitStore.read_path(repo, commit_sha, name,
+             max_bytes: max_bytes,
+             ignore: ignore_patterns
+           ) do
         {:ok, content} ->
           if PublicContent.binary?(content) do
             {:ok,

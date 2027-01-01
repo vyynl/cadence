@@ -4,6 +4,7 @@ defmodule Cadence.Server.ProposalViewTest do
   import Cadence.ServerFixtures
 
   alias Cadence.Server.{Incidents, Portfolio, ProposalCache, ProposalView, Repo}
+  alias Cadence.Shared.Project
 
   setup do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: false)
@@ -95,6 +96,39 @@ defmodule Cadence.Server.ProposalViewTest do
 
       assert {:ok, view} = ProposalView.result(project, proposal)
       assert view.quarantined?
+    end
+
+    test "ignored paths are excluded, do not quarantine, and change the cache key", %{
+      owner: owner,
+      project: project
+    } do
+      project = %{project | ignore_patterns: ["*.db*"]}
+
+      parent = node_with_snapshot(project, %{"notes.txt" => "one\n", "old.db" => "v1\n"})
+
+      result =
+        snapshot_tree(project, %{
+          "notes.txt" => "two\n",
+          "old.db" => "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+        })
+
+      proposal = meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      assert {:ok, view} = ProposalView.result(project, proposal)
+      assert view.files == [%{path: "notes.txt", status: :modified}]
+      assert view.hidden_count == 0
+      refute view.quarantined?
+
+      assert {:ok, filtered_key} = ProposalView.result_cache_key(project, proposal)
+
+      assert {:ok, unfiltered_key} =
+               ProposalView.result_cache_key(%{project | ignore_patterns: []}, proposal)
+
+      refute filtered_key == unfiltered_key
+
+      assert {:ok, unfiltered} = ProposalView.result(%{project | ignore_patterns: []}, proposal)
+      assert Enum.any?(unfiltered.files, &(&1.path == "old.db"))
+      assert unfiltered.quarantined?
     end
 
     test "returns :missing_objects when the result commit is not present", %{

@@ -39,6 +39,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
     Accounts,
     Authorization,
     Incidents,
+    Portfolio,
     ProposalView,
     Proposals,
     PublicContent
@@ -46,7 +47,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
 
   alias Cadence.ServerWeb.Components.{Core, ProposalResult}
   alias Cadence.ServerWeb.{Presentation, ProjectPane, ReviewAccess}
-  alias Cadence.Shared.UUID
+  alias Cadence.Shared.{Project, UUID}
   alias Phoenix.LiveView.AsyncResult
 
   @impl true
@@ -307,12 +308,22 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
   end
 
   defp load_review(socket) do
+    socket = refresh_project(socket)
     project = socket.assigns.project
     proposal_id = socket.assigns.proposal_id
     user_id = socket.assigns.current_user.id
 
     assign_async(socket, :review, fn -> load_payload(project, proposal_id, user_id) end)
   end
+
+  defp refresh_project(%{assigns: %{project: %Project{id: id}}} = socket) do
+    case Portfolio.get_project(id) do
+      {:ok, fresh} -> assign(socket, :project, fresh)
+      _other -> socket
+    end
+  end
+
+  defp refresh_project(socket), do: socket
 
   # The project id is only known once the slug resolves, so subscription
   # happens in `handle_params/3`, never `mount/3`. The assign keeps repeated

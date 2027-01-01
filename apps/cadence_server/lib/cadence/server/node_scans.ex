@@ -26,7 +26,8 @@ defmodule Cadence.Server.NodeScans do
   """
   @spec scan_nodes(Ecto.UUID.t(), [Node.t()]) :: :ok
   def scan_nodes(project_id, nodes) when is_list(nodes) do
-    Enum.each(nodes, &scan_node(project_id, &1))
+    ignore_patterns = scan_ignore_patterns(project_id)
+    Enum.each(nodes, &do_scan_node(project_id, &1, ignore_patterns))
     :ok
   end
 
@@ -38,13 +39,18 @@ defmodule Cadence.Server.NodeScans do
   """
   @spec scan_node(Ecto.UUID.t(), Node.t()) :: :ok
   def scan_node(project_id, %Node{} = node) do
+    do_scan_node(project_id, node, scan_ignore_patterns(project_id))
+  end
+
+  defp do_scan_node(project_id, %Node{} = node, ignore_patterns) do
     %{max_files: max_files, max_bytes: max_bytes} = Portfolio.scan_limits()
 
     result =
       try do
         GitStore.walk_blobs(ProjectGit.open(project_id), node.git_commit_sha,
           max_files: max_files,
-          max_bytes: max_bytes
+          max_bytes: max_bytes,
+          ignore: ignore_patterns
         )
       rescue
         # A corrupt store must not fail the push; report it as unreadable.
@@ -57,6 +63,13 @@ defmodule Cadence.Server.NodeScans do
     end
 
     :ok
+  end
+
+  defp scan_ignore_patterns(project_id) do
+    case Portfolio.get_project(project_id) do
+      {:ok, project} -> project.ignore_patterns || []
+      _other -> []
+    end
   end
 
   defp record_findings(project_id, node, blobs) do

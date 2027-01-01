@@ -696,7 +696,9 @@ defmodule Cadence.Server.Actions.Runs do
   defp load_snapshot(project, node) do
     repo = ProjectGit.open(project.id)
 
-    case Staging.walk(repo, node.git_commit_sha, Portfolio.scan_limits()) do
+    case Staging.walk(repo, node.git_commit_sha, Portfolio.scan_limits(),
+           ignore: project.ignore_patterns
+         ) do
       {:ok, blobs} -> {:ok, blobs}
       # The read path treats a snapshot it cannot walk within the caps as
       # unverifiable, so a run must too.

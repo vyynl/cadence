@@ -9,7 +9,7 @@ defmodule Cadence.Daemon.SyncClient do
   """
 
   alias Cadence.Daemon.Env
-  alias Cadence.Shared.Project
+  alias Cadence.Shared.{Ignore, Project}
   alias Cadence.Shared.Sync.{ObjectsExists, PushPreferences, UploadObjectChunk, UploadObjects}
 
   @doc "Whether a server URL and bearer token are configured."
@@ -171,17 +171,28 @@ defmodule Cadence.Daemon.SyncClient do
   Provisions the local project on the server.
 
   The server uses the same project ID and makes the authenticated user the
-  owner. Repeat calls are idempotent.
+  owner. Repeat calls are idempotent; passing `ignore_patterns:` also reports
+  the daemon's `CAD_IGNORE` patterns so the server can retroactively filter
+  matching paths from historical snapshots.
   """
-  @spec provision(Project.t()) :: {:ok, map()} | {:error, term()}
-  def provision(%Project{} = project) do
-    payload = %{
-      project: %{
-        id: project.id,
-        name: project.name,
-        slug: project.slug
-      }
+  @spec provision(Project.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  def provision(%Project{} = project, opts \\ []) do
+    project_payload = %{
+      id: project.id,
+      name: project.name,
+      slug: project.slug
     }
+
+    project_payload =
+      case Keyword.fetch(opts, :ignore_patterns) do
+        {:ok, patterns} when is_list(patterns) ->
+          Map.put(project_payload, :ignore_patterns, Ignore.normalize(patterns))
+
+        _other ->
+          project_payload
+      end
+
+    payload = %{project: project_payload}
 
     with {:ok, body} <- request(:post, "/sync/projects", json: payload) do
       case body do

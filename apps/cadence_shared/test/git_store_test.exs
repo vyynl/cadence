@@ -1054,6 +1054,62 @@ defmodule Cadence.Shared.GitStoreTest do
     end
   end
 
+  describe "ignore-aware reads" do
+    setup %{dir: dir, repo: repo} do
+      tree =
+        build_file_tree(repo, Path.join(dir, "ignored"), %{
+          "README.md" => "# Cadence\n",
+          "src/app.ex" => "app\n",
+          "deps/dep.ex" => "dep\n",
+          "nested/erl_crash.dump" => "dump\n",
+          "nested/mise.db-wal" => "wal\n"
+        })
+
+      commit = GitStore.write_commit(repo, tree, [], %{name: "a", email: "a@b"}, "root")
+      %{commit: commit}
+    end
+
+    test "read_path treats ignored paths as not found", %{repo: repo, commit: commit} do
+      ignore = ["deps", "*.dump", "*.db*"]
+
+      assert GitStore.read_path(repo, commit, "README.md", ignore: ignore) ==
+               {:ok, "# Cadence\n"}
+
+      assert GitStore.read_path(repo, commit, "deps/dep.ex", ignore: ignore) ==
+               {:error, :not_found}
+
+      assert GitStore.read_path(repo, commit, "nested/erl_crash.dump", ignore: ignore) ==
+               {:error, :not_found}
+
+      assert GitStore.read_path(repo, commit, "nested/mise.db-wal", ignore: ignore) ==
+               {:error, :not_found}
+    end
+
+    test "list_path omits ignored entries before the cap", %{repo: repo, commit: commit} do
+      ignore = ["deps", "*.db*", "*.dump"]
+
+      assert {:ok, entries, false} = GitStore.list_path(repo, commit, "", ignore: ignore)
+      assert Enum.map(entries, & &1.name) == ["nested", "src", "README.md"]
+
+      assert {:ok, nested, false} = GitStore.list_path(repo, commit, "nested", ignore: ignore)
+      assert nested == []
+      assert GitStore.list_path(repo, commit, "deps", ignore: ignore) == {:error, :not_found}
+
+      assert {:ok, entries, false} =
+               GitStore.list_path(repo, commit, "", max_entries: 3, ignore: ignore)
+
+      assert length(entries) == 3
+    end
+
+    test "walk_blobs skips ignored paths before caps", %{repo: repo, commit: commit} do
+      ignore = ["deps", "*.db*", "*.dump"]
+
+      assert {:ok, blobs} = GitStore.walk_blobs(repo, commit, max_files: 2, ignore: ignore)
+
+      assert Enum.map(blobs, & &1.path) == ["README.md", "src/app.ex"]
+    end
+  end
+
   # Zero bytes inside one entry while keeping the pack size and trailer intact,
   # so the index is still discovered and that entry's read must fail.
   defp corrupt_entry(bin, offset) do

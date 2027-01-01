@@ -26,12 +26,13 @@ defmodule Cadence.Daemon.SyncLedger do
     SyncState
   }
 
-  alias Cadence.Shared.{Node, UUID}
+  alias Cadence.Shared.{Ignore, Node, UUID}
 
   @backfill_key "backfill_v1"
   @server_user_key "server_user_id"
   @provisioned_prefix "provisioned:"
   @server_deleted_prefix "server_deleted:"
+  @ignore_synced_prefix "ignore_synced:"
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -237,6 +238,19 @@ defmodule Cadence.Daemon.SyncLedger do
   @spec clear_server_deleted(Ecto.UUID.t()) :: :ok | {:error, :invalid_uuid}
   def clear_server_deleted(project_id) do
     GenServer.call(__MODULE__, {:clear_server_deleted, project_id})
+  end
+
+  @doc "Whether the normalized ignore patterns were last synced to the server."
+  @spec ignore_patterns_synced?(Ecto.UUID.t(), [String.t()]) :: boolean()
+  def ignore_patterns_synced?(project_id, patterns) do
+    GenServer.call(__MODULE__, {:ignore_patterns_synced?, project_id, patterns})
+  end
+
+  @doc "Records the normalized ignore patterns accepted by the server."
+  @spec mark_ignore_patterns_synced(Ecto.UUID.t(), [String.t()]) ::
+          :ok | {:error, :invalid_uuid}
+  def mark_ignore_patterns_synced(project_id, patterns) do
+    GenServer.call(__MODULE__, {:mark_ignore_patterns_synced, project_id, patterns})
   end
 
   @doc "The pending node's attempt count, or `nil` if it is not queued."
@@ -532,6 +546,29 @@ defmodule Cadence.Daemon.SyncLedger do
     {:reply, reply, state}
   end
 
+  def handle_call({:ignore_patterns_synced?, project_id, patterns}, _from, state) do
+    reply =
+      with {:ok, project_id} <- UUID.cast(project_id) do
+        state_value(ignore_synced_key(project_id)) == ignore_digest(patterns)
+      else
+        :error -> false
+      end
+
+    {:reply, reply, state}
+  end
+
+  def handle_call({:mark_ignore_patterns_synced, project_id, patterns}, _from, state) do
+    reply =
+      with {:ok, project_id} <- UUID.cast(project_id) do
+        put_state(ignore_synced_key(project_id), ignore_digest(patterns))
+        :ok
+      else
+        :error -> {:error, :invalid_uuid}
+      end
+
+    {:reply, reply, state}
+  end
+
   def handle_call({:attempts, node_id}, _from, state) do
     reply =
       with {:ok, node_id} <- UUID.cast(node_id),
@@ -558,7 +595,11 @@ defmodule Cadence.Daemon.SyncLedger do
               []
             )
 
-          Repo.delete_all(from(s in SyncState, where: like(s.key, "server_deleted:%")))
+          Repo.delete_all(
+            from(s in SyncState,
+              where: like(s.key, "server_deleted:%") or like(s.key, "ignore_synced:%")
+            )
+          )
 
           if sync_ready?(), do: Cadence.Daemon.SyncWorker.wake_all()
           {:ok, count}
@@ -576,6 +617,7 @@ defmodule Cadence.Daemon.SyncLedger do
             )
 
           delete_state(deleted_key(project_id))
+          delete_state(ignore_synced_key(project_id))
           notify_worker(project_id)
           {:ok, count}
 
@@ -757,6 +799,16 @@ defmodule Cadence.Daemon.SyncLedger do
   defp provisioned_key(project_id), do: @provisioned_prefix <> project_id
 
   defp deleted_key(project_id), do: @server_deleted_prefix <> project_id
+
+  defp ignore_synced_key(project_id), do: @ignore_synced_prefix <> project_id
+
+  defp ignore_digest(patterns) do
+    patterns
+    |> Ignore.normalize()
+    |> :erlang.term_to_binary()
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Base.encode16(case: :lower)
+  end
 
   defp delete_state(key) do
     case Repo.get(SyncState, key) do

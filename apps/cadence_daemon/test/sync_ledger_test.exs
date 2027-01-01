@@ -124,6 +124,19 @@ defmodule Cadence.Daemon.SyncLedgerTest do
     assert {:error, :invalid_uuid} = SyncLedger.reset_failures("not-a-uuid")
   end
 
+  test "ignore pattern sync marker round-trips by normalized content", %{project: project} do
+    refute SyncLedger.ignore_patterns_synced?(project.id, ["_build"])
+
+    assert :ok = SyncLedger.mark_ignore_patterns_synced(project.id, ["_build", "deps"])
+    assert SyncLedger.ignore_patterns_synced?(project.id, ["deps", "_build", "deps"])
+    refute SyncLedger.ignore_patterns_synced?(project.id, ["deps"])
+    refute SyncLedger.ignore_patterns_synced?("not-a-uuid", [])
+    assert {:error, :invalid_uuid} = SyncLedger.mark_ignore_patterns_synced("not-a-uuid", [])
+
+    assert {:ok, _count} = SyncLedger.reset_failures(project.id)
+    refute SyncLedger.ignore_patterns_synced?(project.id, ["_build", "deps"])
+  end
+
   test "cursor round-trips and rejects invalid values", %{project: project} do
     assert SyncLedger.cursor(project.id) == nil
     assert {:ok, %SyncCursor{cursor: "12"}} = SyncLedger.put_cursor(project.id, "12")

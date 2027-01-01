@@ -146,8 +146,9 @@ defmodule Cadence.Server.ProposalView do
 
   defp verify_resolution_result(project_id, proposal, commit_sha) do
     repo = ProjectGit.open(project_id)
+    ignore_patterns = project_ignore_patterns(project_id)
 
-    case walk(repo, commit_sha) do
+    case walk(repo, commit_sha, Portfolio.scan_limits(), ignore_patterns) do
       {:ok, blobs} ->
         if PublicContent.quarantine?(blobs) do
           {:error, :still_risky}
@@ -194,7 +195,7 @@ defmodule Cadence.Server.ProposalView do
   def result(%Project{}, %Proposal{kind: :promotion}, _opts), do: :none
 
   def result(%Project{} = project, %Proposal{} = proposal, opts) do
-    context = build_cache_key(project.id, proposal, opts)
+    context = build_cache_key(project, proposal, opts)
     key = context.key
 
     with :miss <- cached(key) do
@@ -204,6 +205,7 @@ defmodule Cadence.Server.ProposalView do
         context.first_parent_sha,
         context.max_files,
         context.scan_limits,
+        context.ignore_patterns,
         key
       )
     end
@@ -214,7 +216,7 @@ defmodule Cadence.Server.ProposalView do
   def result_cache_key(project, proposal, opts \\ [])
 
   def result_cache_key(%Project{} = project, %Proposal{kind: :meld} = proposal, opts) do
-    case build_cache_key(project.id, proposal, opts).key do
+    case build_cache_key(project, proposal, opts).key do
       nil -> :no_cache
       key -> {:ok, key}
     end
@@ -225,26 +227,43 @@ defmodule Cadence.Server.ProposalView do
   # Single source for the key inputs: the first parent and both caps are
   # resolved once and threaded into the key and the walks, so a config change
   # between key and compute cannot poison an entry.
-  defp build_cache_key(project_id, proposal, opts) do
+  defp build_cache_key(project, proposal, opts) do
     first_parent_sha = first_parent_commit(proposal)
     max_files = max_visible_files(opts)
     scan_limits = Portfolio.scan_limits()
+    ignore_patterns = project.ignore_patterns || []
 
     %{
       first_parent_sha: first_parent_sha,
       max_files: max_files,
       scan_limits: scan_limits,
+      ignore_patterns: ignore_patterns,
       key:
-        cache_key(project_id, proposal.meld_commit_sha, first_parent_sha, max_files, scan_limits)
+        cache_key(
+          project.id,
+          proposal.meld_commit_sha,
+          first_parent_sha,
+          max_files,
+          scan_limits,
+          ignore_patterns
+        )
     }
   end
 
   defp cached(nil), do: :miss
   defp cached(key), do: ProposalCache.get(key)
 
-  defp compute_result(repo, result_sha, first_parent_sha, max_files, scan_limits, key) do
-    with {:ok, result_blobs} <- walk(repo, result_sha, scan_limits) do
-      case walk(repo, first_parent_sha, scan_limits) do
+  defp compute_result(
+         repo,
+         result_sha,
+         first_parent_sha,
+         max_files,
+         scan_limits,
+         ignore_patterns,
+         key
+       ) do
+    with {:ok, result_blobs} <- walk(repo, result_sha, scan_limits, ignore_patterns) do
+      case walk(repo, first_parent_sha, scan_limits, ignore_patterns) do
         {:ok, parent_blobs} ->
           payload = diff(result_blobs, parent_blobs, max_files)
           if key, do: ProposalCache.put(key, payload)
@@ -261,18 +280,20 @@ defmodule Cadence.Server.ProposalView do
 
   # A promotion has no result, and an unresolved commit or parent cannot be
   # keyed on content; those paths compute and return without caching.
-  defp cache_key(_project_id, nil, _first_parent_sha, _max_files, _scan_limits), do: nil
+  defp cache_key(_project_id, nil, _first_parent_sha, _max_files, _scan_limits, _ignore), do: nil
 
-  defp cache_key(_project_id, _result_sha, nil, _max_files, _scan_limits), do: nil
+  defp cache_key(_project_id, _result_sha, nil, _max_files, _scan_limits, _ignore), do: nil
 
   defp cache_key(
          project_id,
          result_sha,
          first_parent_sha,
          max_files,
-         %{max_files: scan_max_files, max_bytes: scan_max_bytes}
+         %{max_files: scan_max_files, max_bytes: scan_max_bytes},
+         ignore_patterns
        ) do
-    {project_id, result_sha, first_parent_sha, max_files, scan_max_files, scan_max_bytes}
+    {project_id, result_sha, first_parent_sha, max_files, scan_max_files, scan_max_bytes,
+     ignore_patterns}
   end
 
   defp first_parent_commit(%Proposal{project_id: project_id, parent_ids: [first | _rest]}) do
@@ -284,16 +305,25 @@ defmodule Cadence.Server.ProposalView do
 
   defp first_parent_commit(%Proposal{}), do: nil
 
-  defp walk(repo, commit_sha), do: walk(repo, commit_sha, Portfolio.scan_limits())
+  defp walk(_repo, nil, _scan_limits, _ignore_patterns), do: {:error, :missing_objects}
 
-  defp walk(_repo, nil, _scan_limits), do: {:error, :missing_objects}
-
-  defp walk(repo, commit_sha, %{max_files: max_files, max_bytes: max_bytes}) do
-    case GitStore.walk_blobs(repo, commit_sha, max_files: max_files, max_bytes: max_bytes) do
+  defp walk(repo, commit_sha, %{max_files: max_files, max_bytes: max_bytes}, ignore_patterns) do
+    case GitStore.walk_blobs(repo, commit_sha,
+           max_files: max_files,
+           max_bytes: max_bytes,
+           ignore: ignore_patterns
+         ) do
       {:ok, blobs} -> {:ok, blobs}
       {:error, :too_many_files} -> {:error, :too_large}
       {:error, :too_many_bytes} -> {:error, :too_large}
       {:error, _reason} -> {:error, :missing_objects}
+    end
+  end
+
+  defp project_ignore_patterns(project_id) do
+    case Portfolio.get_project(project_id) do
+      {:ok, %Project{ignore_patterns: patterns}} -> patterns || []
+      _other -> []
     end
   end
 

@@ -98,6 +98,43 @@ defmodule Cadence.Daemon.SyncTest do
     assert length(Nodes.list(project.id)) == 1
   end
 
+  test "sync reports ignore patterns and re-provisions when they change", %{
+    project: project,
+    server: server
+  } do
+    previous = Application.get_env(:cadence_daemon, :ignore)
+    on_exit(fn -> restore_env(:ignore, previous) end)
+
+    Application.put_env(:cadence_daemon, :ignore, ["deps", " _build ", "deps"])
+    configure_sync()
+
+    assert :ok = Sync.ensure_project(project.id)
+    assert TestSyncServer.provision_calls(server) == 1
+    assert TestSyncServer.last_provision(server)["ignore_patterns"] == ["_build", "deps"]
+
+    assert :ok = Sync.ensure_project(project.id)
+    assert TestSyncServer.provision_calls(server) == 1
+
+    Application.put_env(:cadence_daemon, :ignore, ["deps", "_build", "*.db*"])
+    assert :ok = Sync.ensure_project(project.id)
+    assert TestSyncServer.provision_calls(server) == 2
+    assert TestSyncServer.last_provision(server)["ignore_patterns"] == ["*.db*", "_build", "deps"]
+  end
+
+  test "an older server response without ignore_patterns does not mark patterns synced", %{
+    project: project,
+    server: server
+  } do
+    configure_sync()
+    TestSyncServer.omit_ignore_patterns(server)
+
+    assert :ok = Sync.ensure_project(project.id)
+    refute SyncLedger.ignore_patterns_synced?(project.id, Env.ignore_names())
+
+    assert :ok = Sync.ensure_project(project.id)
+    assert TestSyncServer.provision_calls(server) == 2
+  end
+
   describe "existence handshake" do
     test "push omits objects the server already holds", %{
       project: project,
@@ -1146,6 +1183,9 @@ defmodule Cadence.Daemon.SyncTest do
     Application.put_env(:cadence_daemon, :sync_enabled, true)
     Application.put_env(:cadence_daemon, :sync_req_options, plug: {Req.Test, __MODULE__})
   end
+
+  defp restore_env(key, nil), do: Application.delete_env(:cadence_daemon, key)
+  defp restore_env(key, value), do: Application.put_env(:cadence_daemon, key, value)
 
   defp clear_sync_config do
     Enum.each(

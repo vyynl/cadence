@@ -6,7 +6,8 @@ defmodule Cadence.Server.SearchCache do
   snapshot once and scans it for secrets before exposing any snippet. That
   filtered view is a pure function of the immutable commit and the configured
   scan caps, so it can be reused across keystrokes and requests. The key is
-  `{project_id, preview_commit_sha, scan_max_files, scan_max_bytes}`.
+  `{project_id, preview_commit_sha, scan_max_files, scan_max_bytes,
+  ignore_patterns}`.
 
   Quarantined or unverifiable snapshots cache an empty index; a mutable
   incident-derived isolation check happens before this cache is consulted, so a

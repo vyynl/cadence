@@ -25,6 +25,7 @@ defmodule Cadence.Shared.GitStore do
 
   alias Cadence.Shared.GitStore.{Cache, Pack}
   alias Cadence.Shared.GitStore.Pack.Index
+  alias Cadence.Shared.Ignore
 
   @type t :: %__MODULE__{home_dir: Path.t()}
   @type sha :: String.t()
@@ -47,10 +48,6 @@ defmodule Cadence.Shared.GitStore do
   @file_mode "100644"
   @exec_mode "100755"
   @symlink_mode "120000"
-
-  # Never snapshotted: Cadence's own store lives outside the work tree, but a
-  # work tree may contain nested repositories whose `.git` must not be captured.
-  @always_ignored [".git"]
 
   defstruct home_dir: nil
 
@@ -372,7 +369,7 @@ defmodule Cadence.Shared.GitStore do
     matchers =
       opts
       |> Keyword.get(:ignore, [])
-      |> Enum.map(&ignore_matcher/1)
+      |> Ignore.compile()
 
     do_build_tree(repo, dir, matchers, Keyword.delete(opts, :ignore))
   end
@@ -388,7 +385,7 @@ defmodule Cadence.Shared.GitStore do
   end
 
   defp tree_entry(repo, dir, name, matchers, opts) do
-    if ignored?(name, matchers) do
+    if Ignore.ignored_name?(name, matchers) do
       []
     else
       path = Path.join(dir, name)
@@ -418,29 +415,6 @@ defmodule Cadence.Shared.GitStore do
       end
     end
   end
-
-  defp ignored?(name, matchers) do
-    name in @always_ignored or Enum.any?(matchers, &ignore_match?(&1, name))
-  end
-
-  defp ignore_matcher(pattern) when is_binary(pattern) do
-    if String.contains?(pattern, ["*", "?"]) do
-      source =
-        pattern
-        |> Regex.escape()
-        |> String.replace("\\*", ".*")
-        |> String.replace("\\?", ".")
-
-      {:pattern, Regex.compile!("^" <> source <> "$")}
-    else
-      {:literal, pattern}
-    end
-  end
-
-  defp ignore_matcher(pattern), do: {:literal, pattern}
-
-  defp ignore_match?({:literal, name}, target), do: name == target
-  defp ignore_match?({:pattern, regex}, target), do: Regex.match?(regex, target)
 
   @doc """
   Write a tree from an in-memory `%{path => content}` map and return its SHA.
@@ -562,7 +536,7 @@ defmodule Cadence.Shared.GitStore do
   end
 
   defp reject_ignored_segments(segments) do
-    if Enum.any?(segments, &(&1 in @always_ignored)) do
+    if Enum.any?(segments, &Ignore.ignored_name?(&1, [])) do
       {:error, :unsafe_path}
     else
       :ok
@@ -648,20 +622,31 @@ defmodule Cadence.Shared.GitStore do
 
   Paths are resolved inside the commit tree; absolute paths, `.`, `..`, empty
   segments, and backslashes are rejected so untrusted path input cannot escape
-  the tree.
+  the tree. With `ignore: [patterns]` any path containing an ignored basename
+  segment is treated as absent (`{:error, :not_found}`).
   """
   @spec read_path(t(), sha(), String.t(), keyword()) ::
           {:ok, binary()}
           | {:error, :not_found | :not_a_file | :too_large | :unsafe_path}
   def read_path(repo, commit_sha, path, opts \\ []) do
     max_bytes = Keyword.get(opts, :max_bytes, 1_048_576)
+    ignore = Ignore.compile(Keyword.get(opts, :ignore, []))
 
     with {:ok, segments} <- split_path(path),
+         :ok <- ensure_visible_segments(segments, ignore),
          %{tree: tree} <- read_commit(repo, commit_sha) do
       read_path_segments(repo, tree, segments, max_bytes)
     else
       nil -> {:error, :not_found}
       {:error, _reason} = error -> error
+    end
+  end
+
+  defp ensure_visible_segments(segments, ignore) do
+    if Enum.any?(segments, &Ignore.ignored_name?(&1, ignore)) do
+      {:error, :not_found}
+    else
+      :ok
     end
   end
 
@@ -723,15 +708,19 @@ defmodule Cadence.Shared.GitStore do
   Directories sort before files, then by case-insensitive name.
 
   `:max_entries` (default 1000) caps the result. `truncated?` is true when the
-  directory had more entries than the cap.
+  directory had more entries than the cap. With `ignore: [patterns]`, ignored
+  segments/entries are omitted before the cap and an ignored directory path is
+  `{:error, :not_found}`.
   """
   @spec list_path(t(), sha(), String.t() | nil, keyword()) ::
           {:ok, [%{name: String.t(), type: :tree | :blob, path: String.t()}], boolean()}
           | {:error, :not_found | :not_a_directory | :unsafe_path}
   def list_path(repo, commit_sha, path, opts \\ []) do
     max_entries = max(Keyword.get(opts, :max_entries, 1000), 0)
+    ignore = Ignore.compile(Keyword.get(opts, :ignore, []))
 
     with {:ok, segments} <- split_dir_path(path),
+         :ok <- ensure_visible_segments(segments, ignore),
          %{tree: tree} <- read_commit(repo, commit_sha),
          {:ok, tree_sha} <- resolve_dir(repo, tree, segments) do
       case read_tree(repo, tree_sha) do
@@ -741,6 +730,7 @@ defmodule Cadence.Shared.GitStore do
         entries ->
           normalized =
             entries
+            |> Enum.reject(&Ignore.ignored_name?(&1.name, ignore))
             |> Enum.map(&%{name: &1.name, type: &1.type, path: join_path(path, &1.name)})
             |> sort_entries()
 
@@ -757,7 +747,8 @@ defmodule Cadence.Shared.GitStore do
 
   Caps at `:max_files` (default 1000) and `:max_bytes` (default 4 MiB). Returns
   `{:error, :too_many_files | :too_many_bytes}` when a cap is exceeded, which
-  callers should treat as "cannot verify this snapshot".
+  callers should treat as "cannot verify this snapshot". With `ignore: [patterns]`,
+  ignored names/directories are skipped before reading or counting against caps.
   """
   @spec walk_blobs(t(), sha(), keyword()) ::
           {:ok, [%{path: String.t(), ref: sha(), size: non_neg_integer(), content: binary()}]}
@@ -765,12 +756,23 @@ defmodule Cadence.Shared.GitStore do
   def walk_blobs(repo, commit_sha, opts \\ []) do
     max_files = max(Keyword.get(opts, :max_files, 1000), 0)
     max_bytes = max(Keyword.get(opts, :max_bytes, 4_194_304), 0)
+    ignore = Ignore.compile(Keyword.get(opts, :ignore, []))
 
     case read_object(repo, commit_sha) do
       {:commit, _data} ->
         commit = read_commit(repo, commit_sha)
 
-        case walk_tree_blobs(repo, commit.tree, "", max_files, max_bytes, [], 0, 0) do
+        case walk_tree_blobs(
+               repo,
+               commit.tree,
+               "",
+               max_files,
+               max_bytes,
+               ignore,
+               [],
+               0,
+               0
+             ) do
           {:ok, blobs, _count, _bytes} -> {:ok, Enum.sort_by(blobs, & &1.path)}
           error -> error
         end
@@ -783,7 +785,17 @@ defmodule Cadence.Shared.GitStore do
     end
   end
 
-  defp walk_tree_blobs(repo, tree_sha, prefix, max_files, max_bytes, acc, count, bytes) do
+  defp walk_tree_blobs(
+         repo,
+         tree_sha,
+         prefix,
+         max_files,
+         max_bytes,
+         ignore,
+         acc,
+         count,
+         bytes
+       ) do
     case read_tree(repo, tree_sha) do
       nil ->
         {:error, :missing_object}
@@ -791,55 +803,60 @@ defmodule Cadence.Shared.GitStore do
       entries ->
         entries
         |> Enum.reduce_while({:ok, acc, count, bytes}, fn entry, {:ok, acc, count, bytes} ->
-          path = join_path(prefix, entry.name)
+          if Ignore.ignored_name?(entry.name, ignore) do
+            {:cont, {:ok, acc, count, bytes}}
+          else
+            path = join_path(prefix, entry.name)
 
-          case entry.type do
-            :tree ->
-              case walk_tree_blobs(
-                     repo,
-                     entry.ref,
-                     path,
-                     max_files,
-                     max_bytes,
-                     acc,
-                     count,
-                     bytes
-                   ) do
-                {:ok, acc, count, bytes} -> {:cont, {:ok, acc, count, bytes}}
-                error -> {:halt, error}
-              end
+            case entry.type do
+              :tree ->
+                case walk_tree_blobs(
+                       repo,
+                       entry.ref,
+                       path,
+                       max_files,
+                       max_bytes,
+                       ignore,
+                       acc,
+                       count,
+                       bytes
+                     ) do
+                  {:ok, acc, count, bytes} -> {:cont, {:ok, acc, count, bytes}}
+                  error -> {:halt, error}
+                end
 
-            :commit ->
-              # A submodule (gitlink) is not a file in this repository.
-              {:cont, {:ok, acc, count, bytes}}
+              :commit ->
+                # A submodule (gitlink) is not a file in this repository.
+                {:cont, {:ok, acc, count, bytes}}
 
-            :blob ->
-              case read_blob(repo, entry.ref) do
-                nil ->
-                  {:halt, {:error, :missing_object}}
+              :blob ->
+                case read_blob(repo, entry.ref) do
+                  nil ->
+                    {:halt, {:error, :missing_object}}
 
-                content ->
-                  count = count + 1
-                  bytes = bytes + byte_size(content)
+                  content ->
+                    count = count + 1
+                    bytes = bytes + byte_size(content)
 
-                  cond do
-                    count > max_files ->
-                      {:halt, {:error, :too_many_files}}
+                    cond do
+                      count > max_files ->
+                        {:halt, {:error, :too_many_files}}
 
-                    bytes > max_bytes ->
-                      {:halt, {:error, :too_many_bytes}}
+                      bytes > max_bytes ->
+                        {:halt, {:error, :too_many_bytes}}
 
-                    true ->
-                      item = %{
-                        path: path,
-                        ref: entry.ref,
-                        size: byte_size(content),
-                        content: content
-                      }
+                      true ->
+                        item = %{
+                          path: path,
+                          ref: entry.ref,
+                          size: byte_size(content),
+                          content: content
+                        }
 
-                      {:cont, {:ok, [item | acc], count, bytes}}
-                  end
-              end
+                        {:cont, {:ok, [item | acc], count, bytes}}
+                    end
+                end
+            end
           end
         end)
     end

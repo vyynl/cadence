@@ -27,6 +27,7 @@ defmodule Cadence.ServerWeb.SyncProjectsTest do
     assert project["name"] == "Provisioned"
     assert project["slug"] == slug
     assert project["owner_id"] == user.id
+    assert project["ignore_patterns"] == []
     assert Repo.get!(Project, project_id).name == "Provisioned"
 
     assert %Membership{role: :owner} =
@@ -37,6 +38,86 @@ defmodule Cadence.ServerWeb.SyncProjectsTest do
     assert %{"project" => repeated} = json_response(repeat, 200)
     assert repeated["id"] == project_id
     assert Repo.aggregate(Project, :count, :id) == 1
+  end
+
+  test "provisions ignore patterns and unions later updates", %{plaintext: plaintext} do
+    project_id = Ecto.UUID.generate()
+    slug = unique_slug()
+
+    payload =
+      project_payload(project_id, slug)
+      |> put_in(["project", "ignore_patterns"], ["_build", "deps", "_build"])
+
+    created = authed_conn(plaintext) |> post_json("/sync/projects", payload)
+
+    assert %{"project" => project} = json_response(created, 201)
+    assert project["ignore_patterns"] == ["_build", "deps"]
+    assert Repo.get!(Project, project_id).ignore_patterns == ["_build", "deps"]
+
+    update =
+      project_payload(project_id, slug)
+      |> put_in(["project", "ignore_patterns"], ["*.db*", "deps"])
+
+    assert %{"project" => updated} =
+             authed_conn(plaintext) |> post_json("/sync/projects", update) |> json_response(200)
+
+    assert updated["ignore_patterns"] == ["*.db*", "_build", "deps"]
+
+    absent = project_payload(project_id, slug)
+
+    assert %{"project" => unchanged} =
+             authed_conn(plaintext) |> post_json("/sync/projects", absent) |> json_response(200)
+
+    assert unchanged["ignore_patterns"] == ["*.db*", "_build", "deps"]
+  end
+
+  test "trusted members can add ignore patterns but viewers cannot", %{
+    plaintext: owner_plaintext
+  } do
+    project_id = Ecto.UUID.generate()
+    slug = unique_slug()
+
+    payload =
+      put_in(project_payload(project_id, slug), ["project", "ignore_patterns"], ["_build"])
+
+    assert %{"project" => _} =
+             authed_conn(owner_plaintext)
+             |> post_json("/sync/projects", payload)
+             |> json_response(201)
+
+    trusted = seed_user("trusted-ignore")
+    {:ok, trusted_key} = Accounts.create_api_key(trusted, "trusted-ignore")
+
+    %Membership{}
+    |> Membership.changeset(%{user_id: trusted.id, project_id: project_id, role: :trusted})
+    |> Repo.insert!()
+
+    update =
+      put_in(project_payload(project_id, slug), ["project", "ignore_patterns"], ["*.db*"])
+
+    assert %{"project" => updated} =
+             authed_conn(trusted_key.__metadata__.plaintext_api_key)
+             |> post_json("/sync/projects", update)
+             |> json_response(200)
+
+    assert updated["ignore_patterns"] == ["*.db*", "_build"]
+
+    viewer = seed_user("viewer-ignore")
+    {:ok, viewer_key} = Accounts.create_api_key(viewer, "viewer-ignore")
+
+    %Membership{}
+    |> Membership.changeset(%{user_id: viewer.id, project_id: project_id, role: :viewer})
+    |> Repo.insert!()
+
+    denied =
+      put_in(project_payload(project_id, slug), ["project", "ignore_patterns"], ["backups"])
+
+    assert %{"error" => "not a project member"} =
+             authed_conn(viewer_key.__metadata__.plaintext_api_key)
+             |> post_json("/sync/projects", denied)
+             |> json_response(403)
+
+    assert Repo.get!(Project, project_id).ignore_patterns == ["*.db*", "_build"]
   end
 
   test "a different user cannot claim an existing project",
@@ -119,6 +200,17 @@ defmodule Cadence.ServerWeb.SyncProjectsTest do
              authed_conn(plaintext)
              |> post_json("/sync/projects", %{})
              |> json_response(422)
+
+    for bad_patterns <- ["not-a-list", ["ok", 1]] do
+      payload =
+        project_payload(Ecto.UUID.generate(), unique_slug())
+        |> put_in(["project", "ignore_patterns"], bad_patterns)
+
+      assert %{"error" => "invalid sync payload"} =
+               authed_conn(plaintext)
+               |> post_json("/sync/projects", payload)
+               |> json_response(422)
+    end
   end
 
   test "requires authentication" do
