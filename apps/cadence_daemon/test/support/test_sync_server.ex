@@ -21,6 +21,7 @@ defmodule Cadence.Daemon.TestSyncServer do
         next_upload_failure: nil,
         last_union: nil,
         present: MapSet.new(),
+        provision_calls: 0,
         exists_calls: 0,
         push_calls: 0,
         push_batches: [],
@@ -113,6 +114,9 @@ defmodule Cadence.Daemon.TestSyncServer do
     Agent.update(server, &%{&1 | present: MapSet.new(shas)})
   end
 
+  @doc "Number of `/sync/projects` requests received."
+  def provision_calls(server), do: Agent.get(server, & &1.provision_calls)
+
   @doc "Number of `/sync/objects/exists` requests received."
   def exists_calls(server), do: Agent.get(server, & &1.exists_calls)
 
@@ -148,6 +152,10 @@ defmodule Cadence.Daemon.TestSyncServer do
   end
 
   defp handle(server, conn) do
+    if conn.method == "POST" and conn.request_path == "/sync/projects" do
+      Agent.update(server, &%{&1 | provision_calls: &1.provision_calls + 1})
+    end
+
     case take_failure(server) do
       {status, body} ->
         json(conn, status, body)

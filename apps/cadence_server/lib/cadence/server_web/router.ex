@@ -9,6 +9,12 @@ defmodule Cadence.ServerWeb.Router do
   pipeline :public do
   end
 
+  pipeline :public_search do
+    plug(:fetch_session)
+    plug(:protect_from_forgery)
+    plug(Cadence.ServerWeb.Plugs.FetchCurrentUser)
+  end
+
   pipeline :browser do
     plug(:accepts, ["html"])
     plug(:fetch_session)
@@ -53,10 +59,15 @@ defmodule Cadence.ServerWeb.Router do
     pipe_through(:public)
 
     get("/health", HealthController, :index)
-    get("/search/suggest", SearchController, :suggest, log: false)
     get("/favicon.ico", FaviconController, :index)
     get("/favicon.svg", FaviconController, :svg)
     get("/avatars/:user_id", AvatarController, :show)
+  end
+
+  scope "/", Cadence.ServerWeb do
+    pipe_through(:public_search)
+
+    get("/search/suggest", SearchController, :suggest, log: false)
   end
 
   # These two POSTs must be matched before `auth_routes/3` installs the

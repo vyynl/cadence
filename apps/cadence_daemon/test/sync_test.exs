@@ -972,6 +972,47 @@ defmodule Cadence.Daemon.SyncTest do
              Enum.sort([root.id, parent.id, child.id, sibling.id])
   end
 
+  test "a deleted project's 410 is persisted and retried only after an explicit reset", %{
+    project: project,
+    server: server
+  } do
+    configure_sync()
+    TestSyncServer.fail_next(server, 410, %{"error" => "project was deleted"})
+
+    assert {:error, {:http, 410, %{"error" => "project was deleted"}}} =
+             Sync.ensure_project(project.id)
+
+    refute SyncLedger.provisioned?(project.id)
+    assert SyncLedger.server_deleted?(project.id)
+
+    # The tombstone short-circuits without another HTTP request.
+    TestSyncServer.fail_next(server, 500)
+    assert {:error, {:http, 410, _body}} = Sync.ensure_project(project.id)
+
+    # Disable wake-on-reset so this direct call does not race the worker task.
+    Application.put_env(:cadence_daemon, :sync_enabled, false)
+    assert {:ok, _count} = SyncLedger.reset_failures(project.id)
+    Application.put_env(:cadence_daemon, :sync_enabled, true)
+    refute SyncLedger.server_deleted?(project.id)
+    assert {:error, {:http, 500, _body}} = Sync.ensure_project(project.id)
+  end
+
+  test "SyncWorker marks a 410 project permanent", %{
+    project: project,
+    server: server
+  } do
+    configure_sync()
+    TestSyncServer.fail_next(server, 410, %{"error" => "project was deleted"})
+
+    SyncWorker.wake(project.id)
+
+    assert eventually(fn ->
+             Map.get(:sys.get_state(SyncWorker).last_status, project.id) == :permanent
+           end)
+
+    assert TestSyncServer.provision_calls(server) == 1
+  end
+
   test "transient push failure marks the whole batch with backoff", %{
     project: project,
     work_dir: work_dir,

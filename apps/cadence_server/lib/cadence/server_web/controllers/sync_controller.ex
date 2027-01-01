@@ -122,6 +122,7 @@ defmodule Cadence.ServerWeb.SyncController do
   defp status(:forbidden), do: 403
   defp status(:conflict), do: 409
   defp status(:project_conflict), do: 409
+  defp status(:project_deleted), do: 410
   defp status(:duplicate_local_id), do: 409
   defp status(:object_store_incomplete), do: 500
   defp status({:scan, reason}) when reason in [:too_many_files, :too_many_bytes], do: 422
@@ -135,6 +136,7 @@ defmodule Cadence.ServerWeb.SyncController do
   defp message(:forbidden), do: "not a project member"
   defp message(:conflict), do: "node id conflict"
   defp message(:project_conflict), do: "project already exists or is owned by another user"
+  defp message(:project_deleted), do: "project was deleted"
   defp message(:duplicate_local_id), do: "duplicate local_id in batch"
   defp message(:invalid_payload), do: "invalid sync payload"
   defp message(:invalid_project), do: "invalid project"

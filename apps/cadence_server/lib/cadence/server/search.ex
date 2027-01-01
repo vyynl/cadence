@@ -94,7 +94,7 @@ defmodule Cadence.Server.Search do
     raw = normalize_query(query)
     {terms, lang_filter} = parse_query(raw)
     limit = normalize_limit(opts[:limit])
-    entries = Portfolio.list_projects()
+    entries = Portfolio.list_projects(viewer: opts[:viewer])
 
     # A language filter may stand alone; otherwise every term must be at least
     # two characters so single-letter queries cannot flood every field via a

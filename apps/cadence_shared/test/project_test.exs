@@ -44,6 +44,17 @@ defmodule Cadence.Shared.ProjectTest do
       assert errors_on(changeset, :owner_id) != []
     end
 
+    test "defaults visibility to public and validates public/private" do
+      assert Project.changeset(@valid_attrs) |> Ecto.Changeset.get_field(:visibility) == :public
+      assert Project.changeset(Map.put(@valid_attrs, :visibility, :private)).valid?
+      assert Project.changeset(Map.put(@valid_attrs, :visibility, "public")).valid?
+
+      invalid = Project.changeset(Map.put(@valid_attrs, :visibility, :secret))
+
+      refute invalid.valid?
+      assert errors_on(invalid, :visibility) != []
+    end
+
     test "normalizes the primer description and limits it to 240 characters" do
       changeset = Project.changeset(Map.put(@valid_attrs, :description, "  A short\n  primer.  "))
 

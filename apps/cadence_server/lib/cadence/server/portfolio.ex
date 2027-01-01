@@ -8,7 +8,7 @@ defmodule Cadence.Server.Portfolio do
 
   import Ecto.Query
 
-  alias Cadence.Server.{Incidents, ProjectGit, PublicContent, Repo}
+  alias Cadence.Server.{Accounts, Authorization, Incidents, ProjectGit, PublicContent, Repo}
   alias Cadence.Shared.{GitStore, Membership, Node, Project, UUID}
 
   @doc "Fetch a project by its URL slug."
@@ -21,6 +21,51 @@ defmodule Cadence.Server.Portfolio do
   end
 
   def get_project_by_slug(_slug), do: {:error, :not_found}
+
+  @doc "Whether the project is publicly visible."
+  @spec public?(Project.t()) :: boolean()
+  def public?(%Project{visibility: :public}), do: true
+  def public?(_project), do: false
+
+  @doc """
+  Whether `project` is visible to `viewer` (`nil` for anonymous).
+
+  Public projects are visible to everyone; private projects are visible to
+  project members and site administrators only.
+  """
+  @spec visible_to?(Project.t(), map() | nil) :: boolean()
+  def visible_to?(%Project{visibility: :public}, _viewer), do: true
+
+  def visible_to?(%Project{} = project, %{id: user_id}) do
+    owner_or_member? =
+      case membership_for(user_id, project.id) do
+        nil -> false
+        membership -> Authorization.can_view?(membership)
+      end
+
+    owner_or_member? or Accounts.site_admin_user?(user_id)
+  end
+
+  def visible_to?(_project, _viewer), do: false
+
+  @doc """
+  Fetch a project by slug only when it is visible to `viewer` (anonymous when
+  `nil`). Private projects are `:not_found` for non-members.
+  """
+  @spec get_visible_project_by_slug(String.t(), map() | nil) ::
+          {:ok, Project.t()} | {:error, :not_found}
+  def get_visible_project_by_slug(slug, viewer \\ nil)
+
+  def get_visible_project_by_slug(slug, viewer) when is_binary(slug) do
+    with {:ok, project} <- get_project_by_slug(slug),
+         true <- visible_to?(project, viewer) do
+      {:ok, project}
+    else
+      _other -> {:error, :not_found}
+    end
+  end
+
+  def get_visible_project_by_slug(_slug, _viewer), do: {:error, :not_found}
 
   @doc """
   Fetch a project by its ID.
@@ -90,7 +135,8 @@ defmodule Cadence.Server.Portfolio do
   @recent_nodes_limit 8
 
   @doc """
-  List public projects for the portfolio index, most recently active first.
+  List projects visible to `:viewer` (default anonymous/public only), most
+  recently active first.
 
   Returns `%{project: Project.t(), node_count: non_neg_integer(), imported?: boolean(),
   latest_node: map() | nil, recent_nodes: [map()]}` entries. `imported?` is true
@@ -99,8 +145,11 @@ defmodule Cadence.Server.Portfolio do
   `pinned`, `parents`, `created_at`), newest first, with public message
   redaction applied; `latest_node` is the first entry or `nil`. Projects are
   ordered by their latest node timestamp, then project creation, then id.
+
+  With `:viewer` set to a signed-in user, their private projects (member roles
+  that can view) and all projects for a site admin are included.
   """
-  @spec list_projects() :: [
+  @spec list_projects(keyword()) :: [
           %{
             project: Project.t(),
             node_count: non_neg_integer(),
@@ -109,13 +158,16 @@ defmodule Cadence.Server.Portfolio do
             recent_nodes: [map()]
           }
         ]
-  def list_projects do
+  def list_projects(opts \\ []) do
+    viewer = Keyword.get(opts, :viewer)
+
     projects =
       Repo.all(
         from(p in Project,
           order_by: [desc: p.created_at, desc: p.id]
         )
       )
+      |> filter_visible_projects(viewer)
 
     counts =
       Repo.all(
@@ -161,6 +213,29 @@ defmodule Cadence.Server.Portfolio do
 
   defp datetime_key(%DateTime{} = datetime), do: DateTime.to_unix(datetime, :microsecond)
   defp datetime_key(_other), do: 0
+
+  defp filter_visible_projects(projects, nil), do: Enum.filter(projects, &public?/1)
+
+  defp filter_visible_projects(projects, %{id: user_id}) do
+    if Accounts.site_admin_user?(user_id) do
+      projects
+    else
+      member_project_ids =
+        Repo.all(
+          from(m in Membership,
+            where: m.user_id == ^user_id,
+            select: m.project_id
+          )
+        )
+        |> MapSet.new()
+
+      Enum.filter(projects, fn project ->
+        public?(project) or MapSet.member?(member_project_ids, project.id)
+      end)
+    end
+  end
+
+  defp filter_visible_projects(projects, _viewer), do: Enum.filter(projects, &public?/1)
 
   defp recent_nodes([]), do: %{}
 

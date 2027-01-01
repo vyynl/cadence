@@ -37,10 +37,11 @@ defmodule Cadence.Daemon.SyncWorker do
 
   @impl true
   def handle_cast(:wake_all, state) do
-    {:noreply, start_projects(project_ids(), state)}
+    {:noreply, start_projects(project_ids(), %{state | last_status: %{}})}
   end
 
   def handle_cast({:wake, project_id}, state) do
+    state = %{state | last_status: Map.delete(state.last_status, project_id)}
     {:noreply, start_project(project_id, state)}
   end
 
@@ -90,6 +91,9 @@ defmodule Cadence.Daemon.SyncWorker do
       project_in_flight?(state, project_id) ->
         state
 
+      Map.get(state.last_status, project_id) == :permanent ->
+        state
+
       true ->
         # The first pass after an outage (or boot) is the reconnect: deferred
         # docs get another chance before the push, so the server receives one
@@ -120,6 +124,7 @@ defmodule Cadence.Daemon.SyncWorker do
   end
 
   defp status(:ok), do: :ok
+  defp status({:error, {:http, 410, _body}}), do: :permanent
   defp status(_result), do: :error
 
   defp project_in_flight?(state, project_id) do

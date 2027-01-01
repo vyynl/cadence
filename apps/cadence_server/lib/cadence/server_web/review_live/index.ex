@@ -34,8 +34,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
 
   alias Cadence.Server.{Authorization, Incidents, ProposalView, Proposals}
   alias Cadence.ServerWeb.Components.{Core, Incident}
-  alias Cadence.ServerWeb.Presentation
-  alias Cadence.ServerWeb.ReviewAccess
+  alias Cadence.ServerWeb.{Presentation, ProjectPane, ReviewAccess}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -144,6 +143,12 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
   def handle_info({:nodes_pushed, _project_id, _node_ids}, socket), do: {:noreply, socket}
 
   def handle_info({:preferences_updated, _project_id, _user_id}, socket), do: {:noreply, socket}
+
+  def handle_info({:project_deleted, project_id}, socket) do
+    ProjectPane.project_deleted(socket, project_id)
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
   def render(assigns) do

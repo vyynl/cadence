@@ -45,8 +45,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
   }
 
   alias Cadence.ServerWeb.Components.{Core, ProposalResult}
-  alias Cadence.ServerWeb.Presentation
-  alias Cadence.ServerWeb.ReviewAccess
+  alias Cadence.ServerWeb.{Presentation, ProjectPane, ReviewAccess}
   alias Cadence.Shared.UUID
   alias Phoenix.LiveView.AsyncResult
 
@@ -134,6 +133,12 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
   def handle_info({:nodes_pushed, _project_id, _node_ids}, socket), do: {:noreply, socket}
 
   def handle_info({:preferences_updated, _project_id, _user_id}, socket), do: {:noreply, socket}
+
+  def handle_info({:project_deleted, project_id}, socket) do
+    ProjectPane.project_deleted(socket, project_id)
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
   def render(assigns) do

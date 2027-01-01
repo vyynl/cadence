@@ -41,6 +41,19 @@ defmodule Cadence.ServerWeb.ProposalPageTest do
     }
   end
 
+  test "a private project's public proposal link renders a 404", %{
+    conn: conn,
+    project: project,
+    proposal: proposal
+  } do
+    assert {:ok, _private} = Cadence.Server.ProjectAdmin.set_visibility(project.id, :private)
+
+    conn = get(conn, "/proposals/#{proposal.token}")
+
+    assert conn.status == 404
+    assert html_response(conn, 404) =~ "Proposal not found"
+  end
+
   test "unknown token renders a 404", %{conn: conn} do
     conn = get(conn, "/proposals/no-such-token")
 

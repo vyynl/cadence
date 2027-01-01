@@ -66,6 +66,39 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
                live(conn, "/p/demo/reviews/#{proposal.id}")
     end
 
+    test "a signed-in non-member sees the same 404 for private and missing projects", %{
+      conn: conn,
+      project: project
+    } do
+      {:ok, _private} = Cadence.Server.ProjectAdmin.set_visibility(project.id, :private)
+      stranger = seed_user("private-stranger@example.com", "Private Stranger")
+
+      {:ok, private_view, _html} =
+        live(signed_conn(conn, stranger), "/p/demo/reviews")
+
+      assert render(private_view) =~ "Project not found"
+
+      {:ok, missing_view, _html} =
+        live(signed_conn(conn, stranger), "/p/missing/reviews")
+
+      assert render(missing_view) =~ "Project not found"
+    end
+
+    test "members can read a private project's review pages", %{
+      conn: conn,
+      owner: owner,
+      project: project,
+      proposal: proposal
+    } do
+      {:ok, _private} = Cadence.Server.ProjectAdmin.set_visibility(project.id, :private)
+
+      {:ok, index, _html} = live(signed_conn(conn, owner), "/p/demo/reviews")
+      assert render_async(index) =~ "Meld proposal"
+
+      {:ok, show, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
+      assert render_async(show) =~ "Meld proposal"
+    end
+
     test "viewers may read the hub but see no decision controls", %{
       conn: conn,
       project: project,
@@ -1071,6 +1104,24 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       html = render_async(view)
       assert html =~ "Result hidden for review"
       refute html =~ "Approve"
+    end
+
+    test "live review pages redirect when the project is deleted", %{
+      conn: conn,
+      owner: owner,
+      project: project,
+      proposal: proposal
+    } do
+      {:ok, index, _html} = live(signed_conn(conn, owner), "/p/demo/reviews")
+      render_async(index)
+
+      {:ok, show, _html} = live(signed_conn(conn, owner), "/p/demo/reviews/#{proposal.id}")
+      render_async(show)
+
+      assert {:ok, _deleted} = Cadence.Server.ProjectAdmin.delete_project(project.id, owner.id)
+
+      assert assert_redirect(index, "/")["info"] == "This project was deleted."
+      assert assert_redirect(show, "/")["info"] == "This project was deleted."
     end
 
     test "revoking an approver grant removes the controls on the next event", %{

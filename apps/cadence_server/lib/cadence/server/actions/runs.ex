@@ -1177,7 +1177,7 @@ defmodule Cadence.Server.Actions.Runs do
   end
 
   defp volume, do: config_str(:actions_volume, "cadence_actions")
-  defp volume_path, do: config_str(:actions_volume_path, "/data/actions")
+  defp volume_path, do: Actions.volume_path()
   defp artifact_root, do: Actions.artifact_path()
 
   defp max_log_bytes, do: config_int(:actions_max_log_bytes, 1_048_576)

@@ -92,6 +92,23 @@ defmodule Cadence.ServerWeb.PortfolioPageTest do
     assert html =~ "[REDACTED]"
   end
 
+  test "private projects are hidden from the anonymous portfolio", %{conn: conn} do
+    public = insert_project("public-card", "Public Card", ~U[2026-10-24 00:00:00Z])
+
+    private =
+      insert_project("private-card", "Private Card", ~U[2026-10-24 00:00:00Z], %{
+        visibility: :private
+      })
+
+    insert_node(public, %{created_at: ~U[2026-10-26 00:00:00Z]})
+    insert_node(private, %{created_at: ~U[2026-10-27 00:00:00Z]})
+
+    html = conn |> get("/") |> html_response(200)
+    assert html =~ "Public Card"
+    refute html =~ "Private Card"
+    refute html =~ "/private-card"
+  end
+
   test "error pages fall back to saved palette settings safely", %{conn: conn} do
     assert {:ok, _settings} =
              PortfolioSettings.save(%{

@@ -20,8 +20,22 @@ defmodule Cadence.Server.ProjectAdmin do
 
   require Logger
 
-  alias Cadence.Server.{Portfolio, Repo, Sync, SyncNotifier}
-  alias Cadence.Shared.{Node, Project}
+  alias Cadence.Server.{
+    ActionRun,
+    Actions,
+    DeletedProject,
+    Incident,
+    Portfolio,
+    Proposal,
+    ProposalCache,
+    ProjectGit,
+    Repo,
+    SearchCache,
+    Sync,
+    SyncNotifier
+  }
+
+  alias Cadence.Shared.{Membership, Node, Project}
 
   @doc "Set a node's pinned flag, ensuring it belongs to the project."
   @spec set_pinned(Ecto.UUID.t() | String.t(), Ecto.UUID.t() | String.t(), boolean()) ::
@@ -92,6 +106,129 @@ defmodule Cadence.Server.ProjectAdmin do
   end
 
   def set_starred(_project_id, _starred), do: {:error, :not_found}
+
+  @doc "Set a project's visibility (`:public` or `:private`)."
+  @spec set_visibility(Ecto.UUID.t() | String.t(), :public | :private | String.t()) ::
+          {:ok, Project.t()} | {:error, :not_found | Ecto.Changeset.t()}
+  def set_visibility(project_id, visibility) do
+    with {:ok, id} <- Ecto.UUID.cast(project_id),
+         %Project{} = project <- Repo.get(Project, id),
+         {:ok, visibility} <- normalize_visibility(visibility) do
+      project
+      |> Project.changeset(%{visibility: visibility})
+      |> Repo.update()
+    else
+      _other -> {:error, :not_found}
+    end
+  end
+
+  defp normalize_visibility(visibility) when visibility in [:public, :private],
+    do: {:ok, visibility}
+
+  defp normalize_visibility("public"), do: {:ok, :public}
+  defp normalize_visibility("private"), do: {:ok, :private}
+  defp normalize_visibility(_visibility), do: :error
+
+  @doc """
+  Permanently delete a project and all of its project-owned rows, then clean up
+  its files, caches, and broadcast the deletion.
+
+  A tombstone row records the deleted project ID so a daemon still holding the
+  old local project cannot silently re-provision it. The slug is freed for a
+  fresh project ID. Filesystem cleanup is best-effort after the transaction
+  commits so a missing file cannot turn a successful row deletion into an
+  error.
+  """
+  @spec delete_project(Ecto.UUID.t() | String.t(), Ecto.UUID.t() | String.t() | nil) ::
+          {:ok, Project.t()} | {:error, :not_found | term()}
+  def delete_project(project_id, deleted_by \\ nil) do
+    with {:ok, id} <- Ecto.UUID.cast(project_id) do
+      result =
+        Repo.transaction(fn ->
+          case Repo.one(from(p in Project, where: p.id == ^id, lock: "FOR UPDATE")) do
+            nil ->
+              Repo.rollback(:not_found)
+
+            %Project{} = project ->
+              run_ids = Repo.all(from(r in ActionRun, where: r.project_id == ^id, select: r.id))
+
+              tombstone = %DeletedProject{
+                project_id: id,
+                deleted_at: DateTime.utc_now() |> DateTime.truncate(:microsecond),
+                deleted_by: cast_uuid(deleted_by)
+              }
+
+              Repo.insert!(tombstone, on_conflict: :nothing)
+              Repo.delete_all(from(r in ActionRun, where: r.project_id == ^id))
+              Repo.delete_all(from(i in Incident, where: i.project_id == ^id))
+              Repo.delete_all(from(p in Proposal, where: p.project_id == ^id))
+              Repo.delete_all(from(n in Node, where: n.project_id == ^id))
+              Repo.delete_all(from(m in Membership, where: m.project_id == ^id))
+              Repo.delete!(project)
+              {project, run_ids}
+          end
+        end)
+
+      case result do
+        {:ok, {project, run_ids}} ->
+          cleanup_project_storage(id, run_ids)
+          SearchCache.clear()
+          ProposalCache.clear()
+          broadcast_deleted(id)
+          {:ok, project}
+
+        {:error, :not_found} ->
+          {:error, :not_found}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    else
+      :error -> {:error, :not_found}
+    end
+  end
+
+  defp cast_uuid(nil), do: nil
+
+  defp cast_uuid(value) do
+    case Ecto.UUID.cast(value) do
+      {:ok, id} -> id
+      :error -> nil
+    end
+  end
+
+  defp cleanup_project_storage(project_id, run_ids) do
+    _ = File.rm_rf(ProjectGit.path(project_id))
+
+    Enum.each(run_ids, fn run_id ->
+      _ = File.rm_rf(Path.join(Actions.artifact_path(), run_id))
+      _ = File.rm_rf(Path.join(Actions.volume_path(), run_id))
+    end)
+
+    :ok
+  rescue
+    error ->
+      Logger.warning("project deletion cleanup failed: #{inspect(error.__struct__)}")
+      :ok
+  end
+
+  defp broadcast_deleted(project_id) do
+    Phoenix.PubSub.broadcast(
+      Cadence.Server.PubSub,
+      "project:#{project_id}",
+      {:project_deleted, project_id}
+    )
+
+    :ok
+  rescue
+    error ->
+      Logger.warning("project deletion broadcast failed: #{inspect(error.__struct__)}")
+      :ok
+  catch
+    kind, _reason ->
+      Logger.warning("project deletion broadcast failed: #{inspect(kind)}")
+      :ok
+  end
 
   defp finish({:ok, {node, false}}), do: {:ok, node}
 

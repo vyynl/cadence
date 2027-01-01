@@ -70,6 +70,57 @@ defmodule Cadence.ServerWeb.SearchControllerTest do
     assert language_item["subtitle"] == "1 file · 1 project"
   end
 
+  test "includes private projects only for members and site admins", %{conn: conn} do
+    owner =
+      Ash.Seed.seed!(Cadence.Server.Accounts.User, %{
+        email: "search-owner@example.com",
+        name: "Owner"
+      })
+
+    private =
+      project(owner.id, %{name: "Private Finder", slug: "private-finder", visibility: :private})
+
+    membership(private, owner.id, :owner)
+
+    anon = conn |> get("/search/suggest", %{"q" => "private"}) |> json_response(200)
+    refute inspect(anon) =~ "private-finder"
+
+    member =
+      signed_conn(conn, owner)
+      |> get("/search/suggest", %{"q" => "private"})
+      |> json_response(200)
+
+    assert inspect(member) =~ "/p/private-finder"
+
+    outsider =
+      Ash.Seed.seed!(Cadence.Server.Accounts.User, %{
+        email: "search-outsider@example.com",
+        name: "Out"
+      })
+
+    outsider_body =
+      signed_conn(conn, outsider)
+      |> get("/search/suggest", %{"q" => "private"})
+      |> json_response(200)
+
+    refute inspect(outsider_body) =~ "private-finder"
+
+    admin =
+      Ash.Seed.seed!(Cadence.Server.Accounts.User, %{
+        email: "search-admin@example.com",
+        name: "Admin"
+      })
+
+    {:ok, admin} = Cadence.Server.Accounts.set_site_admin(admin, true)
+
+    admin_body =
+      signed_conn(conn, admin)
+      |> get("/search/suggest", %{"q" => "private"})
+      |> json_response(200)
+
+    assert inspect(admin_body) =~ "/p/private-finder"
+  end
+
   test "handles blank and malformed queries", %{conn: conn} do
     body = conn |> get("/search/suggest") |> json_response(200)
     assert body["query"] == ""
@@ -77,5 +128,11 @@ defmodule Cadence.ServerWeb.SearchControllerTest do
 
     malformed = conn |> get("/search/suggest", %{"q" => %{"not" => "text"}}) |> json_response(200)
     assert malformed["query"] == ""
+  end
+
+  defp signed_conn(conn, user) do
+    conn = init_test_session(conn, %{})
+    {conn, _session} = Cadence.ServerWeb.UserAuth.log_in(conn, user)
+    conn
   end
 end

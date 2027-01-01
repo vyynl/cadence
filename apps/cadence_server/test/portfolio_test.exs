@@ -106,6 +106,53 @@ defmodule Cadence.Server.PortfolioTest do
     end
   end
 
+  describe "visibility" do
+    test "list_projects excludes private projects for anonymous viewers but shows them to members and site admins" do
+      owner_id = Ecto.UUID.generate()
+      public = insert_project("public-one")
+      private = insert_project_with_attrs("private-one", %{visibility: :private})
+
+      %Membership{}
+      |> Membership.changeset(%{user_id: owner_id, project_id: private.id, role: :owner})
+      |> Repo.insert!()
+
+      assert Enum.map(Portfolio.list_projects(), & &1.project.id) == [public.id]
+
+      member_viewer = %{id: owner_id}
+
+      assert Enum.sort(Enum.map(Portfolio.list_projects(viewer: member_viewer), & &1.project.id)) ==
+               Enum.sort([public.id, private.id])
+
+      admin_user =
+        Ash.Seed.seed!(Cadence.Server.Accounts.User, %{
+          email: "portfolio-admin-#{System.unique_integer([:positive])}@example.com",
+          name: "Admin",
+          site_admin: true
+        })
+
+      assert Enum.sort(Enum.map(Portfolio.list_projects(viewer: admin_user), & &1.project.id)) ==
+               Enum.sort([public.id, private.id])
+    end
+
+    test "get_visible_project_by_slug hides private projects from non-members" do
+      owner_id = Ecto.UUID.generate()
+      project = insert_project_with_attrs("hidden", %{visibility: :private})
+      outsider = Ecto.UUID.generate()
+
+      assert Portfolio.get_visible_project_by_slug("hidden") == {:error, :not_found}
+
+      assert Portfolio.get_visible_project_by_slug("hidden", %{id: outsider}) ==
+               {:error, :not_found}
+
+      %Membership{}
+      |> Membership.changeset(%{user_id: owner_id, project_id: project.id, role: :owner})
+      |> Repo.insert!()
+
+      assert {:ok, found} = Portfolio.get_visible_project_by_slug("hidden", %{id: owner_id})
+      assert found.id == project.id
+    end
+  end
+
   describe "get_project_by_slug/1" do
     test "returns the project" do
       project = insert_project("demo")
@@ -890,6 +937,17 @@ defmodule Cadence.Server.PortfolioTest do
       slug: slug,
       owner_id: Ecto.UUID.generate()
     })
+    |> Repo.insert!()
+  end
+
+  defp insert_project_with_attrs(slug, attrs) do
+    %Project{}
+    |> Project.changeset(
+      Map.merge(
+        %{name: String.capitalize(slug), slug: slug, owner_id: Ecto.UUID.generate()},
+        attrs
+      )
+    )
     |> Repo.insert!()
   end
 

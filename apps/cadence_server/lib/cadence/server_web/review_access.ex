@@ -25,7 +25,7 @@ defmodule Cadence.ServerWeb.ReviewAccess do
           {:ok, Cadence.Shared.Project.t(), Cadence.Shared.Membership.t()} | refusal()
   def authorize(current_user, slug) do
     with %{id: user_id} <- current_user,
-         {:ok, project} <- Portfolio.get_project_by_slug(slug),
+         {:ok, project} <- Portfolio.get_visible_project_by_slug(slug, current_user),
          %{} = membership <- Authorization.membership(user_id, project.id),
          true <- Authorization.can_view?(membership) do
       {:ok, project, membership}

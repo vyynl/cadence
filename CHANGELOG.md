@@ -8,6 +8,22 @@ Notable changes to Cadence. The format follows
 
 ### Added
 
+- Project visibility and deletion: projects now have a `visibility`
+  (`public` default or `private`) controlled by owners and site admins from the
+  project header next to the primer and Star controls, with a private badge in
+  the header metadata. Private projects are hidden from the anonymous
+  portfolio, Spotlight, global finder, `/p/:slug` (including history and deep
+  node routes), and public proposal links; project members and site admins can
+  still browse them (including in the signed-in finder), and starring a private
+  project does not expose it. Review and run LiveViews redirect as well when
+  their project is deleted from another session. Owners
+  and site admins also get a danger-zone **Delete project** card at the bottom
+  of the project Overview tab with typed-slug confirmation: it transactionally
+  removes project-owned rows, cleans up stored Git objects, action artifacts/run
+  staging, and caches, redirects connected viewers to `/`, and records a
+  tombstone so a daemon holding the deleted project ID receives `410 project
+  was deleted` instead of resurrecting it. The freed slug can be reused by a
+  new project.
 - Portfolio Studio block library: add and remove optional blocks with
   variants — **Bio** (Portrait card, Compact row, Text only), **Automated
   Portfolio stats** (Stat cards, Inline metrics), **Automated Recent activity**
@@ -144,6 +160,9 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- Daemon sync persists the server's `410 project was deleted` provisioning
+  refusal, short-circuits further provision calls, and skips the project in the
+  sync worker until an explicit wake or `POST /sync/retry` clears the marker.
 - Daemon sync no longer wedges on oversized requests or imported Git tree
   modes. `GitStore` validates standard Git tree modes (`100755` executable,
   `120000` symlink, `160000` gitlink) and diffs skip submodule gitlinks.

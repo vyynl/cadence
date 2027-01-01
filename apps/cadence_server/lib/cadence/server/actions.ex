@@ -71,6 +71,13 @@ defmodule Cadence.Server.Actions do
   def artifact_path, do: config_str(:artifact_path, "/data/artifacts")
 
   @doc """
+  Host staging directory mounted into action containers per run
+  (`CAD_ACTIONS_VOLUME_PATH`).
+  """
+  @spec volume_path() :: String.t()
+  def volume_path, do: config_str(:actions_volume_path, "/data/actions")
+
+  @doc """
   Age in days after which a terminal run's logs/artifacts are removed
   (`CAD_ACTIONS_ARTIFACT_RETENTION_DAYS`; `0` disables the sweep).
   """

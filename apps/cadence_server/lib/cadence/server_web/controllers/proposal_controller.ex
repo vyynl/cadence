@@ -15,7 +15,8 @@ defmodule Cadence.ServerWeb.ProposalController do
 
   def show(conn, %{"token" => token}) do
     with {:ok, proposal} <- Proposals.get_by_token(token),
-         {:ok, project} <- Portfolio.get_project(proposal.project_id) do
+         {:ok, project} <- Portfolio.get_project(proposal.project_id),
+         :ok <- require_public(project) do
       # Incidents isolate *result* content. A promotion renders no result, and
       # its target is a separate public node, so it is not isolated here.
       result =
@@ -45,6 +46,10 @@ defmodule Cadence.ServerWeb.ProposalController do
           page_description: "Proposal not found on Cadence."
         )
     end
+  end
+
+  defp require_public(project) do
+    if Portfolio.public?(project), do: :ok, else: {:error, :not_found}
   end
 
   # Identity fields (`proposer_id`, `reviewer_id`) and internal row IDs never

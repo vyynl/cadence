@@ -47,7 +47,7 @@ defmodule Cadence.ServerWeb.HistoryLive.Index do
 
   @impl true
   def handle_params(params, uri, socket) do
-    case Portfolio.get_project_by_slug(params["slug"]) do
+    case Portfolio.get_visible_project_by_slug(params["slug"], socket.assigns[:current_user]) do
       {:ok, project} ->
         page = Presentation.page_number(params["page"])
         path = URI.parse(uri).path || "/p/#{project.slug}/history"

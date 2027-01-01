@@ -99,6 +99,53 @@ defmodule Cadence.ServerWeb.HistoryLiveTest do
     refute has_element?(view, ".history-row")
   end
 
+  test "a private project's history is hidden from anonymous visitors", %{conn: conn} do
+    project =
+      project(Ecto.UUID.generate(), %{
+        name: "Private History",
+        slug: "private-history",
+        visibility: :private
+      })
+
+    insert_node(project, %{message: "private commit"})
+
+    {:ok, _view, html} = live(conn, "/p/private-history/history")
+
+    assert html =~ "Project not found"
+    refute html =~ "private commit"
+  end
+
+  test "members can read a private project's history", %{conn: conn} do
+    owner =
+      Ash.Seed.seed!(Cadence.Server.Accounts.User, %{
+        email: "history-owner@example.com",
+        name: "Owner"
+      })
+
+    project =
+      project(owner.id, %{
+        name: "Private Member History",
+        slug: "private-member-history",
+        visibility: :private
+      })
+
+    membership(project, owner.id, :owner)
+    insert_node(project, %{message: "private member commit"})
+
+    conn =
+      conn
+      |> init_test_session(%{})
+      |> then(fn conn ->
+        {conn, _session} = Cadence.ServerWeb.UserAuth.log_in(conn, owner)
+        conn
+      end)
+
+    {:ok, view, _html} = live(conn, "/p/private-member-history/history")
+    html = render_async(view)
+
+    assert html =~ "private member commit"
+  end
+
   test "an unknown project renders the 404 article", %{conn: conn} do
     {:ok, _view, html} = live(conn, "/p/missing-history/history")
 

@@ -31,6 +31,7 @@ defmodule Cadence.Daemon.SyncLedger do
   @backfill_key "backfill_v1"
   @server_user_key "server_user_id"
   @provisioned_prefix "provisioned:"
+  @server_deleted_prefix "server_deleted:"
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -218,6 +219,24 @@ defmodule Cadence.Daemon.SyncLedger do
   @spec clear_provisioned(Ecto.UUID.t()) :: :ok | {:error, :invalid_uuid}
   def clear_provisioned(project_id) do
     GenServer.call(__MODULE__, {:clear_provisioned, project_id})
+  end
+
+  @doc "Whether the server permanently tombstoned this project ID (410)."
+  @spec server_deleted?(Ecto.UUID.t()) :: boolean()
+  def server_deleted?(project_id) do
+    GenServer.call(__MODULE__, {:server_deleted?, project_id})
+  end
+
+  @doc "Records a server `410 project was deleted` provisioning refusal."
+  @spec mark_server_deleted(Ecto.UUID.t()) :: :ok | {:error, :invalid_uuid}
+  def mark_server_deleted(project_id) do
+    GenServer.call(__MODULE__, {:mark_server_deleted, project_id})
+  end
+
+  @doc "Clears the server-deleted marker (operator retry)."
+  @spec clear_server_deleted(Ecto.UUID.t()) :: :ok | {:error, :invalid_uuid}
+  def clear_server_deleted(project_id) do
+    GenServer.call(__MODULE__, {:clear_server_deleted, project_id})
   end
 
   @doc "The pending node's attempt count, or `nil` if it is not queued."
@@ -479,6 +498,40 @@ defmodule Cadence.Daemon.SyncLedger do
     {:reply, reply, state}
   end
 
+  def handle_call({:server_deleted?, project_id}, _from, state) do
+    reply =
+      with {:ok, project_id} <- UUID.cast(project_id) do
+        state_value(deleted_key(project_id)) == "true"
+      else
+        :error -> false
+      end
+
+    {:reply, reply, state}
+  end
+
+  def handle_call({:mark_server_deleted, project_id}, _from, state) do
+    reply =
+      with {:ok, project_id} <- UUID.cast(project_id) do
+        put_state(deleted_key(project_id), "true")
+        :ok
+      else
+        :error -> {:error, :invalid_uuid}
+      end
+
+    {:reply, reply, state}
+  end
+
+  def handle_call({:clear_server_deleted, project_id}, _from, state) do
+    reply =
+      with {:ok, project_id} <- UUID.cast(project_id) do
+        delete_state(deleted_key(project_id))
+      else
+        :error -> {:error, :invalid_uuid}
+      end
+
+    {:reply, reply, state}
+  end
+
   def handle_call({:attempts, node_id}, _from, state) do
     reply =
       with {:ok, node_id} <- UUID.cast(node_id),
@@ -505,6 +558,8 @@ defmodule Cadence.Daemon.SyncLedger do
               []
             )
 
+          Repo.delete_all(from(s in SyncState, where: like(s.key, "server_deleted:%")))
+
           if sync_ready?(), do: Cadence.Daemon.SyncWorker.wake_all()
           {:ok, count}
 
@@ -520,6 +575,7 @@ defmodule Cadence.Daemon.SyncLedger do
               []
             )
 
+          delete_state(deleted_key(project_id))
           notify_worker(project_id)
           {:ok, count}
 
@@ -699,6 +755,19 @@ defmodule Cadence.Daemon.SyncLedger do
   end
 
   defp provisioned_key(project_id), do: @provisioned_prefix <> project_id
+
+  defp deleted_key(project_id), do: @server_deleted_prefix <> project_id
+
+  defp delete_state(key) do
+    case Repo.get(SyncState, key) do
+      nil ->
+        :ok
+
+      row ->
+        Repo.delete(row)
+        :ok
+    end
+  end
 
   defp notify_worker(project_id) do
     if sync_ready?(), do: Cadence.Daemon.SyncWorker.wake(project_id)

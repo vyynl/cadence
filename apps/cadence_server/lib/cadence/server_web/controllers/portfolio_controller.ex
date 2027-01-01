@@ -10,7 +10,7 @@ defmodule Cadence.ServerWeb.PortfolioController do
 
   def index(conn, params) do
     settings = PortfolioSettings.current()
-    projects = Portfolio.list_projects()
+    projects = Portfolio.list_projects(viewer: conn.assigns[:current_user])
     starred = Enum.filter(projects, & &1.project.starred)
     spotlight = select_spotlight(starred, params["project"])
     avatar = ProfilePhotos.summary(settings.profile_user_id)

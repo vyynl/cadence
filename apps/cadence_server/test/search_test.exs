@@ -67,6 +67,54 @@ defmodule Cadence.Server.SearchTest do
       assert file.node_id == node.id
     end
 
+    test "private projects are excluded from public suggestions but visible to members" do
+      public = project(Ecto.UUID.generate(), %{name: "Visible Search", slug: "visible-search"})
+      owner_id = Ecto.UUID.generate()
+
+      private =
+        project(owner_id, %{
+          name: "Hidden Search",
+          slug: "hidden-search",
+          visibility: :private
+        })
+
+      membership(private, owner_id, :owner)
+
+      node_with_snapshot(public, %{"README.md" => "# Visible\n"}, %{
+        message: "visible session",
+        created_at: @t0
+      })
+
+      hidden_node =
+        node_with_snapshot(
+          private,
+          %{"README.md" => "# Hidden secretphrase\n"},
+          %{message: "hidden session", created_at: @t0}
+        )
+
+      empty = Search.suggest("")
+      projects = Enum.find(empty.groups, &(&1.kind == "projects"))
+      assert Enum.any?(projects.items, &(&1.slug == "visible-search"))
+      refute Enum.any?(projects.items, &(&1.slug == "hidden-search"))
+
+      hidden = Search.suggest("hidden")
+
+      refute Enum.any?(Enum.flat_map(hidden.groups, & &1.items), fn item ->
+               Map.get(item, :project_slug) == "hidden-search" or
+                 Map.get(item, :slug) == "hidden-search"
+             end)
+
+      assert Enum.all?(Search.suggest("secretphrase").groups, &(&1.kind not in ["contents"]))
+
+      member = Search.suggest("secretphrase", viewer: %{id: owner_id})
+      contents = Enum.find(member.groups, &(&1.kind == "contents"))
+      assert Enum.any?(contents.items, &(&1.node_id == hidden_node.id))
+
+      member_projects = Search.suggest("hidden", viewer: %{id: owner_id})
+      project_items = Enum.find(member_projects.groups, &(&1.kind == "projects")).items
+      assert Enum.any?(project_items, &(&1.slug == "hidden-search"))
+    end
+
     test "single-character queries return no results" do
       project = project(Ecto.UUID.generate(), %{name: "Cadence Demo", slug: "cadence-demo"})
 

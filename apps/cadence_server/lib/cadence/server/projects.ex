@@ -8,7 +8,7 @@ defmodule Cadence.Server.Projects do
   creation (the daemon owns its local project record).
   """
 
-  alias Cadence.Server.Repo
+  alias Cadence.Server.{DeletedProject, Repo}
   alias Cadence.Shared.{Membership, Project, UUID}
 
   @type user :: Ash.Resource.record()
@@ -25,9 +25,15 @@ defmodule Cadence.Server.Projects do
     with {:ok, project_id} <- UUID.cast(project["id"]),
          {:ok, name} <- required_string(project["name"]),
          {:ok, slug} <- required_string(project["slug"]) do
-      case Repo.get(Project, project_id) do
-        nil -> create_project(user, project_id, name, slug)
-        existing -> existing_project(user, existing)
+      case Repo.get(DeletedProject, project_id) do
+        %DeletedProject{} ->
+          {:error, :project_deleted}
+
+        nil ->
+          case Repo.get(Project, project_id) do
+            nil -> create_project(user, project_id, name, slug)
+            existing -> existing_project(user, existing)
+          end
       end
     else
       :error -> {:error, :invalid_payload}

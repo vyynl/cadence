@@ -14,7 +14,7 @@ defmodule Cadence.ServerWeb.SearchController do
   alias Cadence.ServerWeb.Presentation
 
   def suggest(conn, params) do
-    result = Search.suggest(params["q"])
+    result = Search.suggest(params["q"], viewer: conn.assigns[:current_user])
 
     conn
     |> put_resp_header("cache-control", "no-store")

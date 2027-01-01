@@ -29,7 +29,7 @@ defmodule Cadence.ServerWeb.RunLive.Show do
   alias Cadence.Server.Actions
   alias Cadence.Server.Actions.Runs
   alias Cadence.Server.ActionRun
-  alias Cadence.ServerWeb.{Presentation, ReviewAccess}
+  alias Cadence.ServerWeb.{Presentation, ProjectPane, ReviewAccess}
   alias Cadence.ServerWeb.Components.Core
 
   @artifact_page_size 100
@@ -106,6 +106,10 @@ defmodule Cadence.ServerWeb.RunLive.Show do
       _other ->
         {:noreply, socket}
     end
+  end
+
+  def handle_info({:project_deleted, project_id}, socket) do
+    ProjectPane.project_deleted(socket, project_id)
   end
 
   # Other project events cannot change this run.

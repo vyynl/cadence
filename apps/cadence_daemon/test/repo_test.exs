@@ -19,6 +19,7 @@ defmodule Cadence.Daemon.RepoTest do
       |> Repo.insert()
 
     assert project.id
+    assert project.visibility == :public
 
     {:ok, node} =
       %{

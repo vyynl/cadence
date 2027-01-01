@@ -77,7 +77,7 @@ defmodule Cadence.ServerWeb.ProjectPane do
       caller must drop the subscription it held before this call.
   """
   def handle_params(socket, params, uri) do
-    case Portfolio.get_project_by_slug(params["slug"]) do
+    case Portfolio.get_visible_project_by_slug(params["slug"], socket.assigns[:current_user]) do
       {:ok, project} ->
         case load_project(socket, project, params, uri) do
           {:loaded, socket} -> {:loaded, socket, project.id}
@@ -152,6 +152,111 @@ defmodule Cadence.ServerWeb.ProjectPane do
     else
       {:noreply,
        put_flash(socket, :error, "Only site admins can star projects for the spotlight.")}
+    end
+  end
+
+  @doc "Toggle the project's public/private visibility (owner or site admin only)."
+  def toggle_visibility(socket) do
+    project = socket.assigns.project
+    user = socket.assigns[:current_user]
+
+    if project && fresh_owner_or_site_admin?(project, user) do
+      visibility = if project.visibility == :public, do: :private, else: :public
+
+      case ProjectAdmin.set_visibility(project.id, visibility) do
+        {:ok, updated} ->
+          message =
+            if updated.visibility == :private,
+              do: "Project is now private.",
+              else: "Project is now public."
+
+          {:noreply, socket |> assign(:project, updated) |> put_flash(:info, message)}
+
+        {:error, _reason} ->
+          {:noreply, put_flash(socket, :error, "Could not update project visibility.")}
+      end
+    else
+      {:noreply,
+       put_flash(
+         socket,
+         :error,
+         "Only the project owner or a site admin can change visibility."
+       )}
+    end
+  end
+
+  @doc "Close and reset the delete-project confirmation."
+  def cancel_delete_project(socket) do
+    {:noreply, assign(socket, deleting_project?: false, delete_value: "", delete_error: nil)}
+  end
+
+  @doc """
+  Delete the project after the actor types its slug exactly (owner or site
+  admin only; role and slug are re-checked at the event boundary).
+  """
+  def delete_project(socket, typed_slug) do
+    project = socket.assigns.project
+    user = socket.assigns[:current_user]
+    typed_slug = if is_binary(typed_slug), do: typed_slug, else: ""
+
+    cond do
+      is_nil(project) ->
+        {:noreply, socket}
+
+      not fresh_owner_or_site_admin?(project, user) ->
+        {:noreply,
+         put_flash(socket, :error, "Only the project owner or a site admin can delete a project.")}
+
+      typed_slug != project.slug ->
+        {:noreply,
+         assign(socket,
+           deleting_project?: true,
+           delete_value: typed_slug,
+           delete_error: "Type #{project.slug} exactly to confirm."
+         )}
+
+      true ->
+        case ProjectAdmin.delete_project(project.id, user && user.id) do
+          {:ok, _deleted} ->
+            socket =
+              socket
+              |> unsubscribe_deleted(project.id)
+              |> assign(:project_deleted?, true)
+
+            {:noreply,
+             socket
+             |> put_flash(:info, "#{project.name} was deleted.")
+             |> push_navigate(to: "/")}
+
+          {:error, _reason} ->
+            {:noreply, put_flash(socket, :error, "Could not delete the project.")}
+        end
+    end
+  end
+
+  defp unsubscribe_deleted(socket, project_id) do
+    if Phoenix.LiveView.connected?(socket) do
+      Phoenix.PubSub.unsubscribe(Cadence.Server.PubSub, "project:#{project_id}")
+    end
+
+    socket
+  end
+
+  @doc "Redirect a stale viewer when their subscribed project is deleted."
+  def project_deleted(socket, project_id) do
+    case socket.assigns.project do
+      %Project{id: ^project_id} ->
+        if Map.get(socket.assigns, :project_deleted?, false) do
+          {:noreply, socket}
+        else
+          {:noreply,
+           socket
+           |> put_flash(:info, "This project was deleted.")
+           |> push_navigate(to: "/")}
+        end
+
+      _other ->
+        {:noreply, socket}
     end
   end
 
@@ -393,7 +498,13 @@ defmodule Cadence.ServerWeb.ProjectPane do
       editing_primer?: false,
       primer_value: "",
       primer_error: nil,
-      site_admin?: false
+      site_admin?: false,
+      can_toggle_visibility?: false,
+      can_delete?: false,
+      deleting_project?: false,
+      delete_value: "",
+      delete_error: nil,
+      project_deleted?: false
     ]
   end
 
@@ -483,7 +594,13 @@ defmodule Cadence.ServerWeb.ProjectPane do
           editing_primer?: false,
           primer_value: project.description || "",
           primer_error: nil,
-          site_admin?: Authorization.site_admin?(socket.assigns[:current_user])
+          site_admin?: auth.site_admin?,
+          can_toggle_visibility?: auth.owner? or auth.site_admin?,
+          can_delete?: auth.owner? or auth.site_admin?,
+          deleting_project?: false,
+          delete_value: "",
+          delete_error: nil,
+          project_deleted?: false
         )
 
       {:loaded, socket}
@@ -746,12 +863,36 @@ defmodule Cadence.ServerWeb.ProjectPane do
     can_manage? = Authorization.can_manage?(membership)
     can_pin? = membership && membership.role == :owner
 
+    site_admin? =
+      case current_user do
+        %{id: user_id} -> Accounts.site_admin_user?(user_id)
+        _other -> false
+      end
+
     %{
       membership: membership,
       can_manage?: can_manage?,
       can_pin?: can_pin?,
+      owner?: match?(%{role: :owner}, membership),
+      site_admin?: site_admin?,
       members: if(can_manage?, do: load_members(project.id), else: nil)
     }
+  end
+
+  defp fresh_owner_or_site_admin?(project, user) do
+    case user do
+      %{id: user_id} ->
+        owner? =
+          case Portfolio.membership_for(user_id, project.id) do
+            %{role: :owner} -> true
+            _other -> false
+          end
+
+        owner? or Accounts.site_admin_user?(user_id)
+
+      _other ->
+        false
+    end
   end
 
   defp load_members(project_id) do

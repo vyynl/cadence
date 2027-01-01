@@ -286,6 +286,26 @@ defmodule Cadence.ServerWeb.RunLiveTest do
       assert render_async(view) =~ "succeeded"
     end
 
+    test "live run pages redirect when the project is deleted", %{
+      conn: conn,
+      project: project,
+      owner: owner,
+      node: node
+    } do
+      run = finished_run(project, owner, node)
+
+      {:ok, index, _html} = live(signed_conn(conn, owner), "/p/#{project.slug}/runs")
+      render_async(index)
+
+      {:ok, show, _html} = live(signed_conn(conn, owner), "/p/#{project.slug}/runs/#{run.id}")
+      render_async(show)
+
+      assert {:ok, _deleted} = Cadence.Server.ProjectAdmin.delete_project(project.id, owner.id)
+
+      assert assert_redirect(index, "/")["info"] == "This project was deleted."
+      assert assert_redirect(show, "/")["info"] == "This project was deleted."
+    end
+
     test "a disabled deployment hides the link and redirects run pages", %{
       conn: conn,
       project: project,

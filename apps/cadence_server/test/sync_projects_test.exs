@@ -80,6 +80,25 @@ defmodule Cadence.ServerWeb.SyncProjectsTest do
              Repo.get_by!(Membership, user_id: viewer.id, project_id: project_id)
   end
 
+  test "a deleted project ID cannot be re-provisioned", %{user: user, plaintext: plaintext} do
+    project = insert_project(Ecto.UUID.generate(), unique_slug())
+    slug = project.slug
+
+    %Membership{}
+    |> Membership.changeset(%{user_id: user.id, project_id: project.id, role: :owner})
+    |> Repo.insert!()
+
+    assert {:ok, _deleted} = Cadence.Server.ProjectAdmin.delete_project(project.id, user.id)
+
+    response =
+      authed_conn(plaintext)
+      |> post_json("/sync/projects", project_payload(project.id, slug))
+      |> json_response(410)
+
+    assert response["error"] == "project was deleted"
+    assert Repo.get(Project, project.id) == nil
+  end
+
   test "rejects a slug owned by another project", %{plaintext: plaintext} do
     slug = unique_slug()
     insert_project(Ecto.UUID.generate(), slug)

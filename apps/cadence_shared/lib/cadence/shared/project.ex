@@ -12,17 +12,23 @@ defmodule Cadence.Shared.Project do
   alias Cadence.Shared.Changeset, as: SharedChangeset
 
   @primary_key {:id, Ecto.UUID, autogenerate: true}
+  @visibilities [:public, :private]
 
   schema "projects" do
     field(:name, :string)
     field(:slug, :string)
     field(:description, :string)
     field(:starred, :boolean, default: false)
+    field(:visibility, Ecto.Enum, values: @visibilities, default: :public)
     field(:owner_id, Ecto.UUID)
     field(:docs_schema, :map, default: %{})
     field(:docker_image, :string)
     field(:created_at, :utc_datetime)
   end
+
+  @doc "The allowed project visibility values."
+  @spec visibilities() :: [atom()]
+  def visibilities, do: @visibilities
 
   @doc """
   Builds a `Project` changeset.
@@ -38,6 +44,7 @@ defmodule Cadence.Shared.Project do
       :slug,
       :description,
       :starred,
+      :visibility,
       :owner_id,
       :docs_schema,
       :docker_image,
@@ -46,8 +53,9 @@ defmodule Cadence.Shared.Project do
     |> normalize_description()
     |> put_default_created_at()
     |> truncate_created_at()
-    |> validate_required([:name, :slug, :owner_id, :created_at])
+    |> validate_required([:name, :slug, :owner_id, :created_at, :visibility])
     |> validate_length(:description, max: 240, message: "must be at most 240 characters")
+    |> validate_inclusion(:visibility, @visibilities)
     |> validate_format(:slug, ~r/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     |> unique_constraint(:slug)
     |> SharedChangeset.validate_uuid(:owner_id)

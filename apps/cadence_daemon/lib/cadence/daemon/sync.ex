@@ -27,7 +27,7 @@ defmodule Cadence.Daemon.Sync do
   alias Cadence.Shared.{GitStore, Membership, Node, Project, UUID}
   alias Cadence.Shared.Sync.{NodeCodec, PushPreferences, UploadObjectChunk}
 
-  @permanent_statuses [400, 409, 422]
+  @permanent_statuses [400, 409, 410, 422]
   @config_statuses [401, 403, 404, 413]
   @permanent_backoff_ms 86_400_000
   @config_backoff_ms 300_000
@@ -405,12 +405,25 @@ defmodule Cadence.Daemon.Sync do
   defp newer_version?(incoming, current), do: DateTime.compare(incoming, current) == :gt
 
   defp provision_if_needed(project) do
-    if SyncLedger.provisioned?(project.id) do
-      :ok
-    else
-      with {:ok, _server_project} <- SyncClient.provision(project) do
-        SyncLedger.mark_provisioned(project.id)
-      end
+    cond do
+      SyncLedger.provisioned?(project.id) ->
+        :ok
+
+      SyncLedger.server_deleted?(project.id) ->
+        {:error, {:http, 410, %{"error" => "project was deleted"}}}
+
+      true ->
+        case SyncClient.provision(project) do
+          {:ok, _server_project} ->
+            SyncLedger.mark_provisioned(project.id)
+
+          {:error, {:http, 410, _body} = error} ->
+            SyncLedger.mark_server_deleted(project.id)
+            {:error, error}
+
+          {:error, reason} ->
+            {:error, reason}
+        end
     end
   end
 

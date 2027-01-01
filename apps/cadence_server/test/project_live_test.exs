@@ -907,6 +907,8 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
       refute html =~ "Members ("
       refute html =~ "owner@example.com"
       refute html =~ "toggle_starred"
+      refute html =~ "toggle_visibility"
+      refute html =~ "Delete project"
       refute html =~ "edit_primer"
     end
 
@@ -951,6 +953,180 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
       html = render_click(view, "toggle_starred", %{})
       refute html =~ "Starred"
       refute Repo.get!(Project, project.id).starred
+    end
+
+    test "owners can toggle visibility; private projects hide from non-members", %{
+      conn: conn,
+      owner: owner,
+      trusted: trusted,
+      project: project,
+      visible: visible
+    } do
+      {:ok, view, html} = live(signed_conn(conn, owner), "/p/auth-demo")
+
+      assert html =~ ~s(phx-click="toggle_visibility")
+      assert html =~ "Public"
+
+      html = render_click(view, "toggle_visibility", %{})
+      assert html =~ "Private"
+      assert html =~ "Project is now private."
+      assert Repo.get!(Project, project.id).visibility == :private
+
+      {:ok, _anon_view, anon_html} = live(conn, "/p/auth-demo")
+      assert anon_html =~ "Project not found"
+      refute anon_html =~ "visible node"
+
+      {:ok, _anon_node, anon_node_html} =
+        live(conn, "/p/auth-demo/n/#{visible.id}/blob/README.md")
+
+      assert anon_node_html =~ "Project not found"
+
+      {:ok, _trusted_view, trusted_html} = live(signed_conn(conn, trusted), "/p/auth-demo")
+      refute trusted_html =~ ~s(phx-click="toggle_visibility")
+      assert trusted_html =~ "visible node"
+
+      html = render_click(view, "toggle_visibility", %{})
+      assert html =~ "Public"
+      assert html =~ "Project is now public."
+      assert Repo.get!(Project, project.id).visibility == :public
+    end
+
+    test "site admins can toggle visibility without membership; trusted members cannot",
+         %{conn: conn, trusted: trusted, project: project} do
+      admin = seed_user("admin-visibility@example.com", "Visibility Admin")
+      {:ok, admin} = Cadence.Server.Accounts.set_site_admin(admin, true)
+
+      {:ok, admin_view, admin_html} = live(signed_conn(conn, admin), "/p/auth-demo")
+      assert admin_html =~ ~s(phx-click="toggle_visibility")
+
+      render_click(admin_view, "toggle_visibility", %{})
+      assert Repo.get!(Project, project.id).visibility == :private
+      render_click(admin_view, "toggle_visibility", %{})
+      assert Repo.get!(Project, project.id).visibility == :public
+
+      {:ok, trusted_view, trusted_html} = live(signed_conn(conn, trusted), "/p/auth-demo")
+      refute trusted_html =~ ~s(phx-click="toggle_visibility")
+
+      html = render_click(trusted_view, "toggle_visibility", %{})
+      assert html =~ "Only the project owner or a site admin can change visibility."
+      assert Repo.get!(Project, project.id).visibility == :public
+    end
+
+    test "owners can delete a project only with the exact slug", %{
+      conn: conn,
+      owner: owner,
+      trusted: trusted,
+      project: project
+    } do
+      {:ok, view, html} = live(signed_conn(conn, owner), "/p/auth-demo")
+      assert html =~ "Delete project"
+
+      {:ok, _trusted_view, trusted_html} = live(signed_conn(conn, trusted), "/p/auth-demo")
+      refute trusted_html =~ "Delete project"
+
+      html = render_submit(view, "delete_project", %{"slug" => "wrong"})
+
+      assert html =~ "Type auth-demo exactly to confirm."
+      assert Repo.get(Project, project.id)
+
+      html = render_submit(view, "delete_project", %{"slug" => " auth-demo "})
+
+      assert html =~ "Type auth-demo exactly to confirm."
+      assert Repo.get(Project, project.id)
+
+      render_submit(view, "delete_project", %{"slug" => "auth-demo"})
+      assert assert_redirect(view, "/")["info"] == "Demo was deleted."
+
+      assert Repo.get(Project, project.id) == nil
+      assert Repo.get(Cadence.Server.DeletedProject, project.id)
+      refute File.exists?(ProjectGit.path(project.id))
+    end
+
+    test "site admins can delete a project they do not own", %{conn: conn, project: project} do
+      admin = seed_user("admin-delete@example.com", "Delete Admin")
+      {:ok, admin} = Cadence.Server.Accounts.set_site_admin(admin, true)
+
+      {:ok, view, html} = live(signed_conn(conn, admin), "/p/auth-demo")
+      assert html =~ "Delete project"
+
+      render_submit(view, "delete_project", %{"slug" => project.slug})
+      assert_redirect(view, "/")
+      assert Repo.get(Project, project.id) == nil
+    end
+
+    test "a demoted site admin loses visibility and delete rights at the event boundary", %{
+      conn: conn,
+      project: project
+    } do
+      admin = seed_user("admin-demoted@example.com", "Demoted Admin")
+      {:ok, admin} = Cadence.Server.Accounts.set_site_admin(admin, true)
+
+      {:ok, view, _html} = live(signed_conn(conn, admin), "/p/auth-demo")
+      {:ok, demoted} = Cadence.Server.Accounts.set_site_admin(admin, false)
+
+      html = render_click(view, "toggle_visibility", %{})
+      assert html =~ "Only the project owner or a site admin can change visibility."
+      assert Repo.get!(Project, project.id).visibility == :public
+
+      html = render_submit(view, "delete_project", %{"slug" => project.slug})
+      assert html =~ "Only the project owner or a site admin can delete a project."
+      assert Repo.get(Project, project.id)
+      refute demoted.site_admin
+    end
+
+    test "visibility and delete re-check the fresh role at the event boundary", %{
+      conn: conn,
+      owner: owner,
+      project: project
+    } do
+      {:ok, view, _html} = live(signed_conn(conn, owner), "/p/auth-demo")
+
+      Repo.get_by!(Membership, user_id: owner.id, project_id: project.id)
+      |> Repo.delete!()
+
+      html = render_click(view, "toggle_visibility", %{})
+      assert html =~ "Only the project owner or a site admin can change visibility."
+      assert Repo.get!(Project, project.id).visibility == :public
+
+      html = render_submit(view, "delete_project", %{"slug" => "auth-demo"})
+      assert html =~ "Only the project owner or a site admin can delete a project."
+      assert Repo.get(Project, project.id)
+    end
+
+    test "a live viewer is redirected when the project is deleted", %{
+      conn: conn,
+      owner: owner,
+      project: project
+    } do
+      {:ok, view, _html} = live(signed_conn(conn, owner), "/p/auth-demo")
+
+      assert {:ok, _deleted} = Cadence.Server.ProjectAdmin.delete_project(project.id, owner.id)
+
+      flash = assert_redirect(view, "/")
+      assert flash["info"] == "This project was deleted."
+    end
+
+    test "owners and site admins can open a private project directly", %{
+      conn: conn,
+      owner: owner,
+      trusted: trusted,
+      project: project
+    } do
+      {:ok, _} = Cadence.Server.ProjectAdmin.set_visibility(project.id, :private)
+
+      {:ok, _owner_view, owner_html} = live(signed_conn(conn, owner), "/p/auth-demo")
+      assert owner_html =~ "visible node"
+      assert owner_html =~ ~s(phx-click="toggle_visibility")
+
+      {:ok, _trusted_view, trusted_html} = live(signed_conn(conn, trusted), "/p/auth-demo")
+      assert trusted_html =~ "visible node"
+
+      admin = seed_user("admin-private@example.com", "Private Admin")
+      {:ok, admin} = Cadence.Server.Accounts.set_site_admin(admin, true)
+
+      {:ok, _admin_view, admin_html} = live(signed_conn(conn, admin), "/p/auth-demo")
+      assert admin_html =~ "visible node"
+      assert admin_html =~ ~s(phx-click="toggle_visibility")
     end
 
     test "owners can pin and unpin nodes and see members", %{

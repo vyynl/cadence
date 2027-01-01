@@ -44,6 +44,22 @@ defmodule Cadence.ServerWeb.ProjectLive do
     ProjectPane.toggle_starred(socket)
   end
 
+  def handle_event("toggle_visibility", _params, socket) do
+    ProjectPane.toggle_visibility(socket)
+  end
+
+  def handle_event("cancel_delete_project", _params, socket) do
+    ProjectPane.cancel_delete_project(socket)
+  end
+
+  def handle_event("delete_project", %{"slug" => slug}, socket) do
+    ProjectPane.delete_project(socket, slug)
+  end
+
+  def handle_event("delete_project", _params, socket) do
+    ProjectPane.delete_project(socket, "")
+  end
+
   def handle_event("edit_primer", _params, socket) do
     ProjectPane.edit_primer(socket)
   end
@@ -97,6 +113,10 @@ defmodule Cadence.ServerWeb.ProjectLive do
   def handle_info({:action_run_updated, _project_id, _run_id, _status}, socket),
     do: {:noreply, socket}
 
+  def handle_info({:project_deleted, project_id}, socket) do
+    ProjectPane.project_deleted(socket, project_id)
+  end
+
   # Future project-topic events must not crash the public page.
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -128,6 +148,9 @@ defmodule Cadence.ServerWeb.ProjectLive do
             <div class="flex flex-wrap items-center gap-2 text-sm">
               <span class="muted">/{@project.slug}</span>
               <span :if={@imported?} class="flag-badge">imported</span>
+              <span :if={@project.visibility == :private} class="flag-badge privacy-badge">
+                private
+              </span>
             </div>
           </:meta>
           <:actions>
@@ -139,6 +162,26 @@ defmodule Cadence.ServerWeb.ProjectLive do
               phx-click="edit_primer"
             >
               {if @project.description, do: "Edit primer", else: "Add primer"}
+            </Core.button>
+            <Core.button
+              :if={@can_toggle_visibility?}
+              type="button"
+              variant={if @project.visibility == :private, do: :primary, else: :outline}
+              size={:sm}
+              class="visibility-button"
+              phx-click="toggle_visibility"
+              aria-pressed={to_string(@project.visibility == :private)}
+              title={
+                if @project.visibility == :private,
+                  do: "Make project public",
+                  else: "Make project private"
+              }
+            >
+              <Core.icon
+                name={if @project.visibility == :private, do: "lock", else: "eye"}
+                class="size-4"
+              />
+              {if @project.visibility == :private, do: "Private", else: "Public"}
             </Core.button>
             <Core.button
               :if={@site_admin?}
@@ -237,6 +280,53 @@ defmodule Cadence.ServerWeb.ProjectLive do
             history_page={@history_page}
           />
         </div>
+
+        <details :if={@can_delete?} class="danger-zone section-card" open={@deleting_project?}>
+          <summary class="btn btn-outline btn-error btn-sm hl">
+            <Core.icon name="trash" class="size-4" /> Delete project
+          </summary>
+          <form phx-submit="delete_project">
+            <p>
+              This permanently deletes <strong>{@project.name}</strong>
+              and its nodes, proposals, incidents, action runs, and stored objects.
+              Type <strong>{@project.slug}</strong> to confirm.
+            </p>
+            <Core.field
+              label="Project slug"
+              for="delete-project-slug"
+              error={@delete_error}
+              hint={"Type #{@project.slug} exactly."}
+            >
+              <input
+                id="delete-project-slug"
+                name="slug"
+                type="text"
+                value={@delete_value}
+                class={["input input-bordered w-full", @delete_error && "input-error"]}
+                autocomplete="off"
+                required
+              />
+            </Core.field>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <Core.button
+                type="submit"
+                variant={:error}
+                size={:sm}
+                phx-disable-with="Deleting…"
+              >
+                Delete permanently
+              </Core.button>
+              <Core.button
+                type="button"
+                variant={:ghost}
+                size={:sm}
+                phx-click="cancel_delete_project"
+              >
+                Cancel
+              </Core.button>
+            </div>
+          </form>
+        </details>
       </article>
     <% end %>
     """
