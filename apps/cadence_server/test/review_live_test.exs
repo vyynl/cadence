@@ -49,7 +49,8 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert {:error, {:live_redirect, %{to: "/p/demo", flash: flash}}} =
                live(conn, "/p/demo/reviews")
 
-      assert flash["error"] == "Only project members can review proposals."
+      assert flash["error"] ==
+               "Only the project owner or a granted approver can review proposals."
 
       assert {:error, {:live_redirect, %{to: "/p/demo"}}} =
                live(conn, "/p/demo/reviews/#{Ecto.UUID.generate()}")
@@ -101,29 +102,35 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert render_async(show) =~ "Meld proposal"
     end
 
-    test "viewers may read the hub but see no decision controls", %{
+    test "viewers and plain trusted members are redirected from reviews", %{
       conn: conn,
       project: project,
       proposal: proposal
     } do
       viewer = seed_user("viewer@example.com", "Vic Viewer")
       membership(project, viewer.id, :viewer)
+      trusted = seed_user("trusted-no-approver@example.com", "Tess Trusted")
+      membership(project, trusted.id, :trusted)
 
-      {:ok, view, _html} = live(signed_conn(conn, viewer), "/p/demo/reviews")
-      html = render_async(view)
+      for user <- [viewer, trusted] do
+        signed = signed_conn(conn, user)
 
-      assert html =~ "Meld proposal"
-      assert html =~ "pending"
-      refute html =~ "Approve"
+        assert {:error,
+                {:live_redirect,
+                 %{
+                   to: "/p/demo",
+                   flash: %{
+                     "error" =>
+                       "Only the project owner or a granted approver can review proposals."
+                   }
+                 }}} = live(signed, "/p/demo/reviews")
 
-      {:ok, show, _html} = live(signed_conn(conn, viewer), "/p/demo/reviews/#{proposal.id}")
-      show_html = render_async(show)
+        assert {:error, {:live_redirect, %{to: "/p/demo"}}} =
+                 live(signed, "/p/demo/reviews/#{proposal.id}")
 
-      assert show_html =~ "Meld proposal"
-      assert show_html =~ "Olive Owner"
-      refute show_html =~ "owner@example.com"
-      refute show_html =~ "Approve"
-      refute show_html =~ "Reject"
+        assert {:error, {:live_redirect, %{to: "/p/demo"}}} =
+                 live(signed, "/p/demo/incidents/#{Ecto.UUID.generate()}")
+      end
     end
   end
 
@@ -245,7 +252,7 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert Repo.all(from(n in Node, where: n.project_id == ^project.id and n.pinned)) == []
     end
 
-    test "a viewer cannot decide even with an injected event", %{
+    test "a viewer cannot enter review pages or decide", %{
       conn: conn,
       project: project,
       proposal: proposal
@@ -253,12 +260,9 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       viewer = seed_user("viewer@example.com", "Vic Viewer")
       membership(project, viewer.id, :viewer)
 
-      {:ok, view, _html} = live(signed_conn(conn, viewer), "/p/demo/reviews/#{proposal.id}")
-      render_async(view)
+      assert {:error, {:live_redirect, %{to: "/p/demo"}}} =
+               live(signed_conn(conn, viewer), "/p/demo/reviews/#{proposal.id}")
 
-      html = render_click(view, "approve")
-
-      assert html =~ "Only the project owner or a granted approver may decide."
       assert Repo.get!(Cadence.Server.Proposal, proposal.id).status == :pending
       assert Repo.all(from(n in Node, where: n.git_commit_sha == ^proposal.meld_commit_sha)) == []
     end
@@ -760,7 +764,7 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert Repo.get!(Cadence.Server.Incident, incident.id).status == :resolved
     end
 
-    test "viewers see the panel but cannot resolve, even with an injected event", %{
+    test "viewers cannot reach the incident panel", %{
       conn: conn,
       project: project
     } do
@@ -769,21 +773,13 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       node = node_with_snapshot(project, %{"scan.txt" => "scan me"}, %{message: "scan node"})
       incident = open_node_incident(project, node)
 
-      {:ok, view, _html} = live(signed_conn(conn, viewer), "/p/demo/reviews")
-      html = render_async(view)
-
-      assert html =~ "Secret detected in snapshot"
-      refute html =~ "Acknowledge"
-      refute html =~ ~s(phx-click="resolve_incident")
-
-      denied = render_click(view, "resolve_incident", %{"id" => incident.id})
-      assert denied =~ "Only the project owner or a granted approver may resolve incidents."
-      refute denied =~ ~s(phx-click="resolve_incident")
+      assert {:error, {:live_redirect, %{to: "/p/demo"}}} =
+               live(signed_conn(conn, viewer), "/p/demo/reviews")
 
       assert Repo.get!(Cadence.Server.Incident, incident.id).status == :open
     end
 
-    test "a trusted member without the approver grant cannot resolve", %{
+    test "a trusted member without the approver grant cannot reach reviews", %{
       conn: conn,
       project: project
     } do
@@ -792,14 +788,9 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       node = node_with_snapshot(project, %{"scan.txt" => "scan me"}, %{message: "scan node"})
       incident = open_node_incident(project, node)
 
-      {:ok, view, _html} = live(signed_conn(conn, trusted), "/p/demo/reviews")
-      html = render_async(view)
+      assert {:error, {:live_redirect, %{to: "/p/demo"}}} =
+               live(signed_conn(conn, trusted), "/p/demo/reviews")
 
-      assert html =~ "Secret detected in snapshot"
-      refute html =~ ~s(phx-click="resolve_incident")
-
-      denied = render_click(view, "resolve_incident", %{"id" => incident.id})
-      assert denied =~ "Only the project owner or a granted approver may resolve incidents."
       assert Repo.get!(Cadence.Server.Incident, incident.id).status == :open
     end
 
@@ -1014,6 +1005,8 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert html =~ "badge severity-badge severity-high"
       assert html =~ "1 critical incident blocking approval."
       assert html =~ "2 sensitive paths hidden"
+      assert html =~ ~s(href="/p/demo/incidents/#{critical.id}")
+      assert html =~ "Review incident"
 
       # The full reason is rendered, not the old 60-character summary.
       assert html =~ long_reason

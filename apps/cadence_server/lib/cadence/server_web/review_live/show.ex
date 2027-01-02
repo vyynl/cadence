@@ -1,6 +1,6 @@
 defmodule Cadence.ServerWeb.ReviewLive.Show do
   @moduledoc """
-  Member-only review page for one proposal (spec §6.6, §6.7, §7.2).
+  Decision-capable review page for one proposal (spec §6.6, §6.7, §7.2).
 
   Shows the decision state, the proposer/reviewer identities (members only —
   the public `/proposals/:token` page never renders identities), the parents or
@@ -71,7 +71,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    case ReviewAccess.authorize(socket.assigns[:current_user], params["slug"]) do
+    case ReviewAccess.authorize_decider(socket.assigns[:current_user], params["slug"]) do
       {:ok, project, membership} ->
         proposal_id = normalize_id(params["proposal_id"])
 
@@ -113,7 +113,10 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
         # payload carries it.
         {:noreply,
          socket
-         |> put_flash(:error, "Only project members can review proposals.")
+         |> put_flash(
+           :error,
+           "Only the project owner or a granted approver can review proposals."
+         )
          |> push_navigate(to: ~p"/p/#{params["slug"]}")}
 
       {:error, :not_found} ->

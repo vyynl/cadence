@@ -231,17 +231,20 @@ defmodule Cadence.Server.ProposalView do
     context = build_cache_key(project, proposal, opts)
     key = context.key
 
-    with :miss <- cached(key) do
-      compute_result(
-        ProjectGit.open(project.id),
-        proposal.meld_commit_sha,
-        context.first_parent_sha,
-        context.max_files,
-        context.scan_limits,
-        context.ignore_patterns,
-        key
-      )
-    end
+    result =
+      with :miss <- cached(key) do
+        compute_result(
+          ProjectGit.open(project.id),
+          proposal.meld_commit_sha,
+          context.first_parent_sha,
+          context.max_files,
+          context.scan_limits,
+          context.ignore_patterns,
+          key
+        )
+      end
+
+    release_false_positive_quarantine(result, project.id, proposal.id)
   end
 
   @doc """
@@ -276,7 +279,8 @@ defmodule Cadence.Server.ProposalView do
 
       with {:ok, result_blobs} <-
              walk(repo, proposal.meld_commit_sha, scan_limits, ignore_patterns) do
-        if quarantined?(result_blobs) do
+        if quarantined?(result_blobs) and
+             not Incidents.proposal_false_positive_clearance?(project.id, proposal.id) do
           {:error, :quarantined}
         else
           case walk(repo, first_parent_sha, scan_limits, ignore_patterns) do
@@ -288,6 +292,20 @@ defmodule Cadence.Server.ProposalView do
       end
     end
   end
+
+  defp release_false_positive_quarantine(
+         {:ok, %{quarantined?: true} = payload},
+         project_id,
+         proposal_id
+       ) do
+    if Incidents.proposal_false_positive_clearance?(project_id, proposal_id) do
+      {:ok, %{payload | quarantined?: false}}
+    else
+      {:ok, payload}
+    end
+  end
+
+  defp release_false_positive_quarantine(result, _project_id, _proposal_id), do: result
 
   @doc false
   @spec result_cache_key(Project.t(), Proposal.t(), keyword()) :: {:ok, tuple()} | :no_cache

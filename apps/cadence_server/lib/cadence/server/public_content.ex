@@ -141,6 +141,42 @@ defmodule Cadence.Server.PublicContent do
   @spec findings(String.t()) :: [atom()]
   def findings(text) when is_binary(text), do: text |> redact() |> elem(1)
 
+  @type match :: %{pattern: atom(), start: non_neg_integer(), length: pos_integer()}
+
+  @doc """
+  Return non-placeholder secret matches with byte offsets in `text`.
+
+  Callers must treat the offsets as sensitive server-side evidence: never log
+  matched values or persist them in incident details. Placeholder fixtures are
+  excluded using the same rule as `redact/1`.
+  """
+  @spec matches(String.t()) :: [match()]
+  def matches(text) when is_binary(text) do
+    if String.valid?(text) do
+      @patterns
+      |> Enum.flat_map(fn %{name: name, regex: regex} ->
+        regex
+        |> Regex.scan(text, return: :index)
+        |> Enum.flat_map(fn
+          [{start, length} | _captures] ->
+            value = binary_part(text, start, length)
+
+            if placeholder_secret?(name, value) do
+              []
+            else
+              [%{pattern: name, start: start, length: length}]
+            end
+
+          _other ->
+            []
+        end)
+      end)
+      |> Enum.sort_by(fn match -> {match.start, -match.length, match.pattern} end)
+    else
+      []
+    end
+  end
+
   @doc "Return whether a path is a sensitive filename by basename (`.env`, `*.env`, keys, credentials config)."
   @spec sensitive_path?(String.t()) :: boolean()
   def sensitive_path?(path) when is_binary(path) do

@@ -3,9 +3,14 @@ defmodule Cadence.Server.Incidents do
   Critical findings that isolate risky content and block promotion until a
   human resolves them (spec §6.7).
 
-  Incidents are opened by server-side detection (meld creation or push scans)
-  and resolved by an owner or granted approver. Resolution re-runs the supplied
-  verification callback; a still-risky target stays open.
+  Incidents are opened by server-side detection (meld creation or push scans),
+  discussed via decider-only plain-text comments, and resolved by an owner or
+  granted approver (`:acknowledged`/`:confirmed`/`:false_positive`). Resolution
+  re-runs the supplied verification callback unless the reviewer explicitly
+  disregards the finding as a false positive; a still-risky target stays open.
+  When every critical incident kind for a node/proposal is latest-resolved as
+  `:false_positive` and none is open, read paths release scan quarantine while
+  normal redaction and sensitive-path filtering remain.
 
   Committed changes broadcast `{:incidents_changed, project_id, incident_id,
   proposal_id, node_id}` on `project:<id>` so review and project pages can
@@ -20,7 +25,7 @@ defmodule Cadence.Server.Incidents do
 
   require Logger
 
-  alias Cadence.Server.{Authorization, Incident, Repo}
+  alias Cadence.Server.{Authorization, Incident, IncidentComment, Repo}
   alias Cadence.Shared.{Project, UUID}
 
   # Critical incidents sort first, so the cap can only hide lower-severity
@@ -83,12 +88,89 @@ defmodule Cadence.Server.Incidents do
   def max_open_incidents, do: @max_open_incidents
 
   @doc """
+  Fetches one incident of `project_id` for an owner or granted approver.
+
+  Resolved incidents remain readable for the audit trail and comments.
+  """
+  @spec get(map(), Ecto.UUID.t() | String.t(), Ecto.UUID.t() | String.t()) ::
+          {:ok, Incident.t()} | {:error, :not_found | :forbidden}
+  def get(actor, project_id, incident_id) do
+    with {:ok, project_id} <- uuid(project_id),
+         {:ok, incident_id} <- uuid(incident_id),
+         {:ok, _project} <- fetch_project(project_id),
+         {:ok, _membership} <- authorize_decider(actor, project_id),
+         {:ok, incident} <- fetch_incident(project_id, incident_id) do
+      {:ok, incident}
+    end
+  end
+
+  @doc "Lists an incident's comments oldest first for an owner or granted approver."
+  @spec list_comments(map(), Ecto.UUID.t() | String.t(), Ecto.UUID.t() | String.t()) ::
+          {:ok, [IncidentComment.t()]} | {:error, :not_found | :forbidden}
+  def list_comments(actor, project_id, incident_id) do
+    with {:ok, project_id} <- uuid(project_id),
+         {:ok, incident_id} <- uuid(incident_id),
+         {:ok, _project} <- fetch_project(project_id),
+         {:ok, _membership} <- authorize_decider(actor, project_id),
+         {:ok, _incident} <- fetch_incident(project_id, incident_id) do
+      comments =
+        Repo.all(
+          from(c in IncidentComment,
+            where: c.project_id == ^project_id and c.incident_id == ^incident_id,
+            order_by: [asc: c.created_at, asc: c.id]
+          )
+        )
+
+      {:ok, comments}
+    end
+  end
+
+  @doc "Adds a plain-text comment to an incident for an owner or granted approver."
+  @spec add_comment(
+          map(),
+          Ecto.UUID.t() | String.t(),
+          Ecto.UUID.t() | String.t(),
+          String.t()
+        ) ::
+          {:ok, IncidentComment.t()}
+          | {:error, Ecto.Changeset.t() | :not_found | :forbidden}
+  def add_comment(actor, project_id, incident_id, body) when is_binary(body) do
+    with {:ok, project_id} <- uuid(project_id),
+         {:ok, incident_id} <- uuid(incident_id),
+         {:ok, _project} <- fetch_project(project_id),
+         {:ok, _membership} <- authorize_decider(actor, project_id),
+         {:ok, _incident} <- fetch_incident(project_id, incident_id) do
+      case %IncidentComment{}
+           |> IncidentComment.changeset(%{
+             project_id: project_id,
+             incident_id: incident_id,
+             author_id: actor.id,
+             body: body
+           })
+           |> Repo.insert() do
+        {:ok, comment} ->
+          broadcast_comment(comment)
+          {:ok, comment}
+
+        {:error, changeset} ->
+          {:error, changeset}
+      end
+    end
+  end
+
+  def add_comment(_actor, _project_id, _incident_id, _body),
+    do: {:error, :invalid_payload}
+
+  @doc """
   Resolves an open incident after an optional verification callback.
 
   `opts` accepts `:verify`, a one-argument function returning `:ok` or
-  `{:error, reason}`. A failed verification leaves the incident open and
-  returns the error. Re-resolving an already-resolved incident is idempotent
-  (and skips verification).
+  `{:error, reason}`, and `:resolution` (`:acknowledged` default, `:confirmed`,
+  or `:false_positive`). A failed verification leaves the incident open and
+  returns the error. `:false_positive` is an explicit reviewer override that
+  records the false-positive outcome and skips the risk-preservation callback;
+  approval still re-verifies the stored result independently. Re-resolving an
+  already-resolved incident is idempotent (and skips verification).
 
   Verification runs **before** the `FOR UPDATE` transaction: a callback that
   walks the object store must not hold the incident row — or a pool
@@ -102,9 +184,17 @@ defmodule Cadence.Server.Incidents do
   @spec resolve(map(), Ecto.UUID.t() | String.t(), Ecto.UUID.t() | String.t(), keyword()) ::
           {:ok, Incident.t()} | {:error, term()}
   def resolve(actor, project_id, incident_id, opts \\ []) do
-    verify = Keyword.get(opts, :verify, fn _incident -> :ok end)
+    resolution = Keyword.get(opts, :resolution, :acknowledged)
 
-    with {:ok, project_id} <- uuid(project_id),
+    verify =
+      if resolution == :false_positive do
+        fn _incident -> :ok end
+      else
+        Keyword.get(opts, :verify, fn _incident -> :ok end)
+      end
+
+    with :ok <- validate_resolution(resolution),
+         {:ok, project_id} <- uuid(project_id),
          {:ok, incident_id} <- uuid(incident_id),
          {:ok, _membership} <- authorize_decider(actor, project_id),
          {:ok, incident} <- fetch_incident(project_id, incident_id),
@@ -120,7 +210,7 @@ defmodule Cadence.Server.Incidents do
 
              case incident.status do
                :resolved -> {incident, false}
-               :open -> {mark_resolved(incident, actor), true}
+               :open -> {mark_resolved(incident, actor, resolution), true}
              end
            end) do
         # Broadcast after commit, and only when the locked row actually
@@ -195,16 +285,17 @@ defmodule Cadence.Server.Incidents do
     end
   end
 
-  defp mark_resolved(incident, actor) do
-    update_resolved(incident, actor.id)
+  defp mark_resolved(incident, actor, resolution) do
+    update_resolved(incident, actor.id, resolution)
   end
 
-  defp automatic_resolve(incident), do: update_resolved(incident, nil)
+  defp automatic_resolve(incident), do: update_resolved(incident, nil, nil)
 
-  defp update_resolved(incident, resolved_by) do
+  defp update_resolved(incident, resolved_by, resolution) do
     incident
     |> Ecto.Changeset.change(
       status: :resolved,
+      resolution: resolution,
       resolved_at: DateTime.utc_now(),
       resolved_by: resolved_by
     )
@@ -213,6 +304,28 @@ defmodule Cadence.Server.Incidents do
       {:ok, resolved} -> resolved
       {:error, changeset} -> Repo.rollback(changeset)
     end
+  end
+
+  defp validate_resolution(resolution) do
+    if resolution in Incident.resolutions(), do: :ok, else: {:error, :invalid_resolution}
+  end
+
+  defp broadcast_comment(%IncidentComment{} = comment) do
+    Phoenix.PubSub.broadcast(
+      Cadence.Server.PubSub,
+      "project:#{comment.project_id}",
+      {:incident_comment_added, comment.project_id, comment.incident_id, comment.id}
+    )
+
+    :ok
+  rescue
+    error ->
+      Logger.warning("incident comment broadcast failed: #{inspect(error.__struct__)}")
+      :ok
+  catch
+    kind, _reason ->
+      Logger.warning("incident comment broadcast failed: #{inspect(kind)}")
+      :ok
   end
 
   # Ids only: `details` is scanner metadata and must never reach a pubsub
@@ -234,6 +347,65 @@ defmodule Cadence.Server.Incidents do
     kind, _reason ->
       Logger.warning("incident broadcast failed: #{inspect(kind)}")
       :ok
+  end
+
+  @doc """
+  Whether every critical node incident kind's latest incident was resolved as
+  a false positive and no critical node incident remains open.
+
+  When true, read paths may release the node's scan-based quarantine while
+  keeping normal redaction and sensitive-path filtering in place.
+  """
+  @spec node_false_positive_clearance?(Ecto.UUID.t() | String.t(), Ecto.UUID.t() | String.t()) ::
+          boolean()
+  def node_false_positive_clearance?(project_id, node_id) do
+    with {:ok, project_id} <- UUID.cast(project_id),
+         {:ok, node_id} <- UUID.cast(node_id) do
+      latest_resolutions_false_positive?(
+        from(i in Incident,
+          where:
+            i.project_id == ^project_id and i.node_id == ^node_id and
+              i.severity == :critical and i.kind in [:secret_detected, :scan_incomplete]
+        )
+      )
+    else
+      :error -> false
+    end
+  end
+
+  @doc """
+  Whether every critical proposal incident kind's latest incident was resolved
+  as a false positive and no critical proposal incident remains open.
+  """
+  @spec proposal_false_positive_clearance?(
+          Ecto.UUID.t() | String.t(),
+          Ecto.UUID.t() | String.t()
+        ) :: boolean()
+  def proposal_false_positive_clearance?(project_id, proposal_id) do
+    with {:ok, project_id} <- UUID.cast(project_id),
+         {:ok, proposal_id} <- UUID.cast(proposal_id) do
+      latest_resolutions_false_positive?(
+        from(i in Incident,
+          where:
+            i.project_id == ^project_id and i.proposal_id == ^proposal_id and
+              i.severity == :critical and i.kind in [:secret_detected, :scan_incomplete]
+        )
+      )
+    else
+      :error -> false
+    end
+  end
+
+  defp latest_resolutions_false_positive?(query) do
+    incidents = Repo.all(query |> order_by([i], asc: i.created_at, asc: i.id))
+
+    by_kind = Enum.group_by(incidents, & &1.kind)
+
+    by_kind != %{} and
+      Enum.all?(by_kind, fn {_kind, rows} ->
+        latest = List.last(rows)
+        latest.status == :resolved and latest.resolution == :false_positive
+      end)
   end
 
   @doc "Whether an open critical incident blocks approving the proposal."

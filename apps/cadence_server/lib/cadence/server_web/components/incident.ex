@@ -88,7 +88,14 @@ defmodule Cadence.ServerWeb.Components.Incident do
                 {incident.severity}
               </span>
               <span class="incident-kind">{kind_label(incident.kind)}</span>
-              <span class="incident-title">{incident.title}</span>
+              <span class="incident-title">
+                <a
+                  class="incident-title-link hl"
+                  href={~p"/p/#{@project_slug}/incidents/#{incident.id}"}
+                >
+                  {incident.title}
+                </a>
+              </span>
             </div>
 
             <p class="node-meta">
@@ -121,6 +128,13 @@ defmodule Cadence.ServerWeb.Components.Incident do
             </dl>
 
             <div :if={@can_decide?} class="incident-actions">
+              <Core.button
+                variant={:outline}
+                size={:sm}
+                navigate={~p"/p/#{@project_slug}/incidents/#{incident.id}"}
+              >
+                Review incident
+              </Core.button>
               <Core.button
                 variant={resolution_variant(incident)}
                 size={:sm}

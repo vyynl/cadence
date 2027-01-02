@@ -147,6 +147,18 @@ defmodule Cadence.Server.PublicContentTest do
     end
   end
 
+  describe "matches/1" do
+    test "returns non-placeholder byte offsets for highlighted evidence" do
+      text = "x #{@aws_key} y"
+
+      assert [%{pattern: :aws_access_key, start: 2, length: length}] =
+               PublicContent.matches(text)
+
+      assert binary_part(text, 2, length) == @aws_key
+      assert PublicContent.matches("key AKIAIOSFODNN7EXAMPLE") == []
+    end
+  end
+
   describe "sensitive?/1" do
     test "detects a secret" do
       assert PublicContent.sensitive?(@anthropic_key)

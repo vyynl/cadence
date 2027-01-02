@@ -653,7 +653,8 @@ defmodule Cadence.ServerWeb.ProjectPane do
   # plus the mutable half (an open critical node incident), so the cache is
   # keyed on every input that can change the answer.
   defp quarantine_key(project, node) do
-    {node.id, Incidents.blocking_node?(project.id, node.id), project.ignore_patterns || []}
+    {node.id, Incidents.blocking_node?(project.id, node.id),
+     Incidents.node_false_positive_clearance?(project.id, node.id), project.ignore_patterns || []}
   end
 
   # Project metadata (notably ignore_patterns) can change from a daemon sync

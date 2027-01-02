@@ -29,6 +29,7 @@ defmodule Cadence.Server.Incident do
 
   @severities [:critical, :high]
   @statuses [:open, :resolved]
+  @resolutions [:acknowledged, :confirmed, :false_positive]
 
   schema "incidents" do
     field(:project_id, Ecto.UUID)
@@ -37,6 +38,7 @@ defmodule Cadence.Server.Incident do
     field(:kind, Ecto.Enum, values: @kinds)
     field(:severity, Ecto.Enum, values: @severities, default: :critical)
     field(:status, Ecto.Enum, values: @statuses, default: :open)
+    field(:resolution, Ecto.Enum, values: @resolutions)
     field(:title, :string)
     field(:details, :map, default: %{})
     field(:created_at, :utc_datetime_usec)
@@ -56,13 +58,17 @@ defmodule Cadence.Server.Incident do
   @spec statuses() :: [atom()]
   def statuses, do: @statuses
 
+  @doc "The allowed resolution outcomes (`:false_positive` clears scan quarantine)."
+  @spec resolutions() :: [atom()]
+  def resolutions, do: @resolutions
+
   @doc """
   Builds an incident changeset.
 
   Requires a project, kind, severity, title, and details. A proposal or node
   reference is optional: a meld failure can alert the project without a
   proposal. Rejects `details` that contain secret-looking strings. `status`,
-  `resolved_at`, and `resolved_by` are server-owned.
+  `resolution`, `resolved_at`, and `resolved_by` are server-owned.
   """
   def changeset(incident \\ %__MODULE__{}, attrs) do
     incident

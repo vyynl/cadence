@@ -99,6 +99,7 @@ defmodule Cadence.ServerWeb.Router do
       live("/p/:slug/n/:node_id/blob/*path", ProjectLive, :blob)
       live("/p/:slug/reviews", ReviewLive.Index, :index)
       live("/p/:slug/reviews/:proposal_id", ReviewLive.Show, :show)
+      live("/p/:slug/incidents/:incident_id", IncidentLive.Show, :show)
       live("/p/:slug/runs", RunLive.Index, :index)
       live("/p/:slug/runs/:run_id", RunLive.Show, :show)
     end

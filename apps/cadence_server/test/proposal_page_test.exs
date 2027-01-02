@@ -63,23 +63,32 @@ defmodule Cadence.ServerWeb.ProposalPageTest do
     assert html_response(conn, 404) =~ "Proposal not found"
   end
 
-  test "redirects signed-in project members to the review workspace", %{
+  test "redirects signed-in decision-capable members to the review workspace", %{
     conn: conn,
     project: project,
     proposal: proposal
   } do
-    member = Ash.Seed.seed!(User, %{email: "member@example.com", name: "Mia Member"})
-    membership(project, member.id, :viewer)
-    member_conn = Cadence.ServerWeb.PasskeyTestHelpers.signed_conn(conn, member)
+    approver =
+      Ash.Seed.seed!(User, %{email: "approver@example.com", name: "Ada Approver"})
 
-    assert redirected_to(member_conn |> get("/proposals/#{proposal.token}")) ==
+    membership(project, approver.id, :trusted, %{approver: true})
+    approver_conn = Cadence.ServerWeb.PasskeyTestHelpers.signed_conn(conn, approver)
+
+    assert redirected_to(approver_conn |> get("/proposals/#{proposal.token}")) ==
              "/p/#{project.slug}/reviews/#{proposal.id}"
 
     public_html =
-      member_conn |> get("/proposals/#{proposal.token}?public=1") |> html_response(200)
+      approver_conn |> get("/proposals/#{proposal.token}?public=1") |> html_response(200)
 
     assert public_html =~ "Approval is not available on this page."
     refute public_html =~ "data-review-diff"
+
+    viewer = Ash.Seed.seed!(User, %{email: "viewer@example.com", name: "Vic Viewer"})
+    membership(project, viewer.id, :viewer)
+    viewer_conn = Cadence.ServerWeb.PasskeyTestHelpers.signed_conn(conn, viewer)
+
+    viewer_html = viewer_conn |> get("/proposals/#{proposal.token}") |> html_response(200)
+    assert viewer_html =~ "Approval is not available on this page."
 
     stranger = Ash.Seed.seed!(User, %{email: "stranger@example.com", name: "Stan Stranger"})
     stranger_conn = Cadence.ServerWeb.PasskeyTestHelpers.signed_conn(conn, stranger)

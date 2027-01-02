@@ -517,11 +517,14 @@ defmodule Cadence.Server.Portfolio do
   Return `:quarantined` when the node's public snapshot must be hidden.
 
   An open critical node incident isolates the snapshot first (spec §6.7), so
-  isolation persists until the incident is resolved. Otherwise a snapshot is
-  quarantined when a high-confidence secret or non-example sensitive path is
-  found, or when the snapshot cannot be fully scanned within the configured
-  caps. The read-time scan runs even after an incident is resolved: a real
-  secret in an immutable snapshot stays hidden.
+  isolation persists until the incident is resolved. A node whose critical
+  incidents were all resolved as `:false_positive` is released from
+  scan-based quarantine while normal redaction and sensitive-path filtering
+  remain in effect. Otherwise a snapshot is quarantined when a high-confidence
+  secret or non-example sensitive path is found, or when the snapshot cannot be
+  fully scanned within the configured caps. The read-time scan runs even after
+  an incident is acknowledged/confirmed: a real secret in an immutable snapshot
+  stays hidden.
   """
   @spec quarantine_status(Project.t(), Node.t() | nil, keyword()) :: :ok | :quarantined
   def quarantine_status(project, node, opts \\ [])
@@ -553,7 +556,17 @@ defmodule Cadence.Server.Portfolio do
     if Incidents.blocking_node?(project.id, node.id) do
       {:ok, :quarantined}
     else
-      scan_quarantine_status(project, node, opts)
+      case scan_quarantine_status(project, node, opts) do
+        {:ok, :quarantined} ->
+          if Incidents.node_false_positive_clearance?(project.id, node.id) do
+            {:ok, :ok}
+          else
+            {:ok, :quarantined}
+          end
+
+        other ->
+          other
+      end
     end
   end
 

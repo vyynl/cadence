@@ -8,6 +8,19 @@ Notable changes to Cadence. The format follows
 
 ### Added
 
+- Incident review workspace: clicking an incident opens
+  `/p/:slug/incidents/:incident_id`, a decision-capable page showing bounded,
+  highlighted flagged-code excerpts for the target node snapshot or proposal
+  result with default redaction and an explicit raw-value reveal, persisted
+  live comment threads (`incident_comments`, 4,000-character plain-text cap),
+  and Confirm/Disregard decisions (`incidents.resolution`). Disregarding a
+  critical flag as false positive skips risk verification; once all critical
+  incident kinds for a node/proposal are false positive and none is open,
+  read paths release scan quarantine while normal redaction and sensitive-path
+  filtering remain. Reviews, proposal review, and incident pages now require
+  the decision-capable role (owner or trusted approver); viewers and plain
+  trusted members no longer see Reviews or can open those routes. Existing
+  project deletion also removes incident comments.
 - Retroactive `CAD_IGNORE` filtering: daemons now report their normalized
   `CAD_IGNORE` patterns to the server during project provisioning, and the
   server stores a monotonic per-project union (`projects.ignore_patterns`).

@@ -230,6 +230,18 @@ defmodule Cadence.ServerWeb.ShellComponentsTest do
       assert member_html =~ ~s(href="/p/tabs-project/reviews")
       assert member_html =~ ~s(href="/p/tabs-project/runs")
       assert member_html =~ "aria-current=\"page\""
+
+      viewer = Ash.Seed.seed!(User, %{email: "tabs-viewer@example.com", name: "Tabs Viewer"})
+      membership(project, viewer.id, :viewer)
+
+      viewer_html =
+        conn
+        |> H.signed_conn(viewer)
+        |> get("/p/tabs-project")
+        |> html_response(200)
+
+      refute viewer_html =~ ~s(href="/p/tabs-project/reviews")
+      assert viewer_html =~ ~s(href="/p/tabs-project/runs")
     end
 
     test "error pages render a styled shell card with one h1", %{conn: conn} do

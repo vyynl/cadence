@@ -7,6 +7,7 @@ defmodule Cadence.Server.ProjectAdminTest do
     ActionRun,
     DeletedProject,
     Incident,
+    IncidentComment,
     ProjectAdmin,
     ProjectGit,
     Proposal,
@@ -104,15 +105,25 @@ defmodule Cadence.Server.ProjectAdminTest do
     |> Membership.changeset(%{user_id: owner_id, project_id: project.id, role: :owner})
     |> Repo.insert!()
 
-    Repo.insert!(%Incident{
+    incident =
+      Repo.insert!(%Incident{
+        id: Ecto.UUID.generate(),
+        project_id: project.id,
+        node_id: node.id,
+        kind: :secret_detected,
+        severity: :critical,
+        status: :open,
+        title: "Secret",
+        details: %{},
+        created_at: now
+      })
+
+    Repo.insert!(%IncidentComment{
       id: Ecto.UUID.generate(),
       project_id: project.id,
-      node_id: node.id,
-      kind: :secret_detected,
-      severity: :critical,
-      status: :open,
-      title: "Secret",
-      details: %{},
+      incident_id: incident.id,
+      author_id: owner_id,
+      body: "Reviewing this",
       created_at: now
     })
 
@@ -159,6 +170,7 @@ defmodule Cadence.Server.ProjectAdminTest do
     assert Repo.all(from(r in Node, where: r.project_id == ^project.id)) == []
     assert Repo.all(from(m in Membership, where: m.project_id == ^project.id)) == []
     assert Repo.all(from(i in Incident, where: i.project_id == ^project.id)) == []
+    assert Repo.all(from(c in IncidentComment, where: c.project_id == ^project.id)) == []
     assert Repo.all(from(p in Proposal, where: p.project_id == ^project.id)) == []
     assert Repo.all(from(r in ActionRun, where: r.project_id == ^project.id)) == []
 

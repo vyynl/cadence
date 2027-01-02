@@ -294,6 +294,176 @@ defmodule Cadence.Server.IncidentsTest do
       assert Incidents.resolve(actor(owner), project.id, Ecto.UUID.generate()) ==
                {:error, :not_found}
     end
+
+    test "false-positive resolution records the outcome and skips risk verification" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+      node = node_fixture(project)
+      incident = open_incident(project, node)
+
+      assert {:ok, resolved} =
+               Incidents.resolve(actor(owner), project.id, incident.id,
+                 resolution: :false_positive,
+                 verify: fn _incident -> flunk("false-positive override must skip verify") end
+               )
+
+      assert resolved.status == :resolved
+      assert resolved.resolution == :false_positive
+      assert resolved.resolved_by == owner
+
+      assert {:ok, again} = Incidents.resolve(actor(owner), project.id, incident.id)
+      assert again.resolution == :false_positive
+    end
+
+    test "invalid resolutions are refused" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+      node = node_fixture(project)
+      incident = open_incident(project, node)
+
+      assert Incidents.resolve(actor(owner), project.id, incident.id, resolution: :bogus) ==
+               {:error, :invalid_resolution}
+    end
+  end
+
+  describe "get/3 and comments" do
+    test "owners and granted approvers can read and add comments; others cannot" do
+      owner = Ecto.UUID.generate()
+      approver = Ecto.UUID.generate()
+      trusted = Ecto.UUID.generate()
+      viewer = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+      membership(project, approver, :trusted, %{approver: true})
+      membership(project, trusted, :trusted)
+      membership(project, viewer, :viewer)
+      node = node_fixture(project)
+      incident = open_incident(project, node)
+      Phoenix.PubSub.subscribe(Cadence.Server.PubSub, "project:#{project.id}")
+
+      assert {:ok, fetched} = Incidents.get(actor(approver), project.id, incident.id)
+      assert fetched.id == incident.id
+      assert Incidents.get(actor(viewer), project.id, incident.id) == {:error, :forbidden}
+      assert Incidents.get(actor(trusted), project.id, incident.id) == {:error, :forbidden}
+
+      assert {:ok, first} =
+               Incidents.add_comment(actor(owner), project.id, incident.id, "  Is this fake?  ")
+
+      assert first.body == "Is this fake?"
+      assert first.author_id == owner
+
+      assert_receive {:incident_comment_added, project_id, incident_id, comment_id}
+      assert project_id == project.id
+      assert incident_id == incident.id
+      assert comment_id == first.id
+
+      assert {:ok, second} =
+               Incidents.add_comment(
+                 actor(approver),
+                 project.id,
+                 incident.id,
+                 "Probably a fixture."
+               )
+
+      assert {:ok, comments} = Incidents.list_comments(actor(approver), project.id, incident.id)
+      assert Enum.map(comments, & &1.id) == [first.id, second.id]
+
+      assert Incidents.add_comment(actor(viewer), project.id, incident.id, "nope") ==
+               {:error, :forbidden}
+
+      assert {:error, %Ecto.Changeset{valid?: false}} =
+               Incidents.add_comment(actor(owner), project.id, incident.id, "   ")
+
+      too_long = String.duplicate("a", Cadence.Server.IncidentComment.max_body_length() + 1)
+
+      assert {:error, %Ecto.Changeset{valid?: false}} =
+               Incidents.add_comment(actor(owner), project.id, incident.id, too_long)
+    end
+  end
+
+  describe "false-positive clearance" do
+    test "a node is cleared only when every critical incident kind is false positive" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+      node = node_fixture(project)
+
+      {:ok, secret} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected",
+          details: %{stage: :push_scan, patterns: [:generic_assignment]}
+        })
+
+      refute Incidents.node_false_positive_clearance?(project.id, node.id)
+
+      assert {:ok, _resolved} =
+               Incidents.resolve(actor(owner), project.id, secret.id, resolution: :false_positive)
+
+      assert Incidents.node_false_positive_clearance?(project.id, node.id)
+
+      {:ok, scan} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :scan_incomplete,
+          severity: :critical,
+          title: "Push scan incomplete",
+          details: %{stage: :push_scan, reason: :too_many_files}
+        })
+
+      refute Incidents.node_false_positive_clearance?(project.id, node.id)
+
+      assert {:ok, _resolved} =
+               Incidents.resolve(actor(owner), project.id, scan.id, resolution: :false_positive)
+
+      assert Incidents.node_false_positive_clearance?(project.id, node.id)
+
+      # A later confirmed incident takes precedence.
+      {:ok, later} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected again",
+          details: %{stage: :push_scan, patterns: [:github_token]}
+        })
+
+      assert {:ok, _resolved} = Incidents.resolve(actor(owner), project.id, later.id)
+      refute Incidents.node_false_positive_clearance?(project.id, node.id)
+    end
+
+    test "proposal clearance follows the same latest-resolution rule" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+      proposal_id = Ecto.UUID.generate()
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          proposal_id: proposal_id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected in meld result",
+          details: %{patterns: [:github_token]}
+        })
+
+      refute Incidents.proposal_false_positive_clearance?(project.id, proposal_id)
+
+      assert {:ok, _resolved} =
+               Incidents.resolve(actor(owner), project.id, incident.id,
+                 resolution: :false_positive
+               )
+
+      assert Incidents.proposal_false_positive_clearance?(project.id, proposal_id)
+    end
   end
 
   describe "resolve_automatically/1" do

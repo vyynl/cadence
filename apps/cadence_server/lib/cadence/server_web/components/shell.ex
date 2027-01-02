@@ -408,6 +408,7 @@ defmodule Cadence.ServerWeb.Components.Shell do
   def project_tabs(project, membership, active_tab) do
     active = active_tab || :overview
     can_view? = Authorization.can_view?(membership)
+    can_decide? = Authorization.can_decide?(membership)
 
     tabs = [
       %{
@@ -425,7 +426,7 @@ defmodule Cadence.ServerWeb.Components.Shell do
     ]
 
     tabs =
-      if can_view? do
+      if can_decide? do
         tabs ++
           [
             %{

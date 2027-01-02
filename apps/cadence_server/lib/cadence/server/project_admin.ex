@@ -25,6 +25,7 @@ defmodule Cadence.Server.ProjectAdmin do
     Actions,
     DeletedProject,
     Incident,
+    IncidentComment,
     Portfolio,
     Proposal,
     ProposalCache,
@@ -160,6 +161,7 @@ defmodule Cadence.Server.ProjectAdmin do
 
               Repo.insert!(tombstone, on_conflict: :nothing)
               Repo.delete_all(from(r in ActionRun, where: r.project_id == ^id))
+              Repo.delete_all(from(c in IncidentComment, where: c.project_id == ^id))
               Repo.delete_all(from(i in Incident, where: i.project_id == ^id))
               Repo.delete_all(from(p in Proposal, where: p.project_id == ^id))
               Repo.delete_all(from(n in Node, where: n.project_id == ^id))

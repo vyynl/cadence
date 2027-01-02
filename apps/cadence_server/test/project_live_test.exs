@@ -733,6 +733,38 @@ defmodule Cadence.ServerWeb.ProjectLiveTest do
       refute html =~ "config.txt"
     end
 
+    test "a false-positive resolution releases the snapshot quarantine live but keeps redaction",
+         %{conn: conn} do
+      owner = seed_user("live-false-positive@example.com", "Owner")
+      project = insert_project("live-false-positive", owner.id)
+      insert_membership(project, owner, :owner)
+
+      secret =
+        insert_node(project, %{message: "secret node"}, %{
+          "config.txt" => "token: #{@token}\n"
+        })
+
+      incident = open_secret_incident(project, secret)
+
+      {:ok, view, _html} =
+        live(signed_conn(conn, owner), "/p/live-false-positive")
+
+      assert render_patch(view, "/p/live-false-positive/n/#{secret.id}") =~
+               "Snapshot hidden for review"
+
+      assert {:ok, resolved} =
+               Incidents.resolve(%{id: owner.id}, project.id, incident.id,
+                 resolution: :false_positive
+               )
+
+      assert resolved.resolution == :false_positive
+
+      html = render(view)
+      refute html =~ "Snapshot hidden for review"
+      assert html =~ "config.txt"
+      refute html =~ @token
+    end
+
     test "raw view is not hidden by an incident event", %{conn: conn} do
       owner = seed_user("live-raw@example.com", "Owner")
       project = insert_project("live-incident-raw", owner.id)

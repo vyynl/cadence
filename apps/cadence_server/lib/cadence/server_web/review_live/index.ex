@@ -1,6 +1,6 @@
 defmodule Cadence.ServerWeb.ReviewLive.Index do
   @moduledoc """
-  Member-only review hub for a project (spec §6.6, §7.2).
+  Decision-capable review hub for a project (spec §6.6, §7.2).
 
   The public `/proposals/:token` page stays the read-only, identity-free,
   capability view. This page is the authenticated counterpart: it lists every
@@ -50,7 +50,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    case ReviewAccess.authorize(socket.assigns[:current_user], params["slug"]) do
+    case ReviewAccess.authorize_decider(socket.assigns[:current_user], params["slug"]) do
       {:ok, project, membership} ->
         user_id = socket.assigns.current_user.id
 
@@ -77,7 +77,10 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
         # payload carries it.
         {:noreply,
          socket
-         |> put_flash(:error, "Only project members can review proposals.")
+         |> put_flash(
+           :error,
+           "Only the project owner or a granted approver can review proposals."
+         )
          |> push_navigate(to: ~p"/p/#{params["slug"]}")}
 
       {:error, :not_found} ->

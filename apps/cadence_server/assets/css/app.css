@@ -2810,6 +2810,135 @@
     margin-top: 0.65rem;
   }
 
+  .incident-row {
+    position: relative;
+  }
+
+  .incident-title-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .incident-title-link:hover,
+  .incident-title-link:focus-visible {
+    color: var(--color-primary);
+  }
+
+  /* Stretch the title link across the row for a whole-block target; inline
+     action buttons and target links sit above it. */
+  .incident-title-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .incident-row .node-meta a,
+  .incident-row .incident-actions {
+    position: relative;
+    z-index: 1;
+  }
+
+  .incident-evidence-files {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .incident-file {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+  }
+
+  .incident-file-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+    padding: 0.55rem 0.75rem;
+    border-bottom: 1px solid var(--color-base-300);
+    background-color: color-mix(in oklab, var(--color-base-200) 55%, var(--color-base-100));
+  }
+
+  .incident-file-head code {
+    overflow-wrap: anywhere;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .incident-file > p {
+    margin: 0.55rem 0.75rem;
+  }
+
+  .incident-code {
+    max-height: min(60vh, 42rem);
+    overflow: auto;
+    border-top: 1px solid var(--color-base-300);
+    background-color: color-mix(in oklab, var(--color-base-200) 45%, var(--color-base-100));
+    font-size: 0.8rem;
+    line-height: 1.55;
+  }
+
+  .incident-code-line {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    min-width: max-content;
+  }
+
+  .incident-code-line.is-flagged {
+    background-color: color-mix(in oklab, var(--status-pending) 13%, transparent);
+    box-shadow: inset 3px 0 0 var(--status-pending);
+  }
+
+  .incident-hit {
+    padding: 0.05rem 0.16rem;
+    border-radius: 2px;
+    background-color: color-mix(in oklab, var(--status-rejected) 26%, transparent);
+    color: inherit;
+    font-weight: 700;
+  }
+
+  .comment-list {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .comment-row {
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: color-mix(in oklab, var(--color-base-200) 35%, var(--color-base-100));
+  }
+
+  .comment-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: baseline;
+    margin: 0 0 0.35rem;
+    font-size: 0.82rem;
+  }
+
+  .comment-meta .muted {
+    font-size: 0.72rem;
+  }
+
+  .comment-body {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.9rem;
+  }
+
+  .comment-form {
+    margin-top: 1rem;
+  }
+
   .proposal-list {
     margin: 0;
     padding: 0;
