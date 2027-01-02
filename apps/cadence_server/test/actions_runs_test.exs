@@ -395,6 +395,36 @@ defmodule Cadence.Server.Actions.RunsTest do
       assert FakeDocker.calls(:create) == []
     end
 
+    test "false-positive clearance allows staging content the read path still redacts", %{
+      project: project,
+      owner: owner
+    } do
+      node =
+        F.node_with_snapshot(
+          project,
+          Map.put(snapshot_files(), "notes.txt", "token: #{F.github_token()}\n")
+        )
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected",
+          details: %{stage: :push_scan, patterns: [:github_token]}
+        })
+
+      assert {:ok, _resolved} =
+               Incidents.resolve(%{id: owner.id}, project.id, incident.id,
+                 resolution: :false_positive
+               )
+
+      assert {:ok, run} = prepare(owner, project, node)
+      assert {:ok, finished} = Runs.execute(run)
+      assert finished.status == :succeeded
+    end
+
     test "a snapshot over the scan caps is quarantined, not staged", %{
       project: project,
       owner: owner,

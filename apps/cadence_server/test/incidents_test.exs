@@ -3,7 +3,7 @@ defmodule Cadence.Server.IncidentsTest do
 
   import Cadence.ServerFixtures
 
-  alias Cadence.Server.{Incident, Incidents, Repo}
+  alias Cadence.Server.{Incident, Incidents, Portfolio, Repo}
 
   setup do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: false)
@@ -299,7 +299,10 @@ defmodule Cadence.Server.IncidentsTest do
       owner = Ecto.UUID.generate()
       project = project(owner)
       membership(project, owner, :owner)
-      node = node_fixture(project)
+
+      node =
+        node_with_snapshot(project, %{"config.txt" => "token: #{github_token()}\n"})
+
       incident = open_incident(project, node)
 
       assert {:ok, resolved} =
@@ -311,9 +314,49 @@ defmodule Cadence.Server.IncidentsTest do
       assert resolved.status == :resolved
       assert resolved.resolution == :false_positive
       assert resolved.resolved_by == owner
+      assert is_binary(resolved.resolution_meta["scan_fingerprint"])
 
       assert {:ok, again} = Incidents.resolve(actor(owner), project.id, incident.id)
       assert again.resolution == :false_positive
+    end
+
+    test "false-positive resolution is refused for non-disregardable incidents" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+      node = node_with_snapshot(project, %{"config.txt" => "token: #{github_token()}\n"})
+
+      {:ok, high} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :missing_objects,
+          severity: :high,
+          title: "Missing objects",
+          details: %{stage: :push_scan, reason: :missing_object}
+        })
+
+      {:ok, project_wide} =
+        Incidents.open(%{
+          project_id: project.id,
+          kind: :scan_incomplete,
+          severity: :critical,
+          title: "Project scan incomplete",
+          details: %{reason: :too_many_files}
+        })
+
+      assert Incidents.resolve(actor(owner), project.id, high.id, resolution: :false_positive) ==
+               {:error, :not_disregardable}
+
+      assert Incidents.resolve(
+               actor(owner),
+               project.id,
+               project_wide.id,
+               resolution: :false_positive
+             ) == {:error, :not_disregardable}
+
+      assert Repo.get!(Incident, high.id).status == :open
+      assert Repo.get!(Incident, project_wide.id).status == :open
     end
 
     test "invalid resolutions are refused" do
@@ -388,7 +431,9 @@ defmodule Cadence.Server.IncidentsTest do
       owner = Ecto.UUID.generate()
       project = project(owner)
       membership(project, owner, :owner)
-      node = node_fixture(project)
+
+      node =
+        node_with_snapshot(project, %{"config.txt" => "token: #{github_token()}\n"})
 
       {:ok, secret} =
         Incidents.open(%{
@@ -439,30 +484,112 @@ defmodule Cadence.Server.IncidentsTest do
       refute Incidents.node_false_positive_clearance?(project.id, node.id)
     end
 
-    test "proposal clearance follows the same latest-resolution rule" do
+    test "clearance expires when current evidence no longer matches the review fingerprint" do
       owner = Ecto.UUID.generate()
       project = project(owner)
       membership(project, owner, :owner)
-      proposal_id = Ecto.UUID.generate()
+
+      old_files = %{"config.txt" => "token: #{github_token()}\n", "keep.txt" => "old\n"}
+
+      new_files = %{
+        "config.txt" => "first\nsecond\ntoken: #{github_token()}\n",
+        "keep.txt" => "new\n"
+      }
+
+      node = node_with_snapshot(project, old_files)
+      replacement_sha = snapshot(project, new_files, "replacement")
 
       {:ok, incident} =
         Incidents.open(%{
           project_id: project.id,
-          proposal_id: proposal_id,
+          node_id: node.id,
           kind: :secret_detected,
           severity: :critical,
-          title: "Secret detected in meld result",
-          details: %{patterns: [:github_token]}
+          title: "Secret detected",
+          details: %{stage: :push_scan, patterns: [:github_token]}
         })
-
-      refute Incidents.proposal_false_positive_clearance?(project.id, proposal_id)
 
       assert {:ok, _resolved} =
                Incidents.resolve(actor(owner), project.id, incident.id,
                  resolution: :false_positive
                )
 
-      assert Incidents.proposal_false_positive_clearance?(project.id, proposal_id)
+      assert Incidents.node_false_positive_clearance?(project.id, node.id)
+
+      node
+      |> Ecto.Changeset.change(git_commit_sha: replacement_sha)
+      |> Repo.update!()
+
+      refute Incidents.node_false_positive_clearance?(project.id, node.id)
+    end
+
+    test "over-cap scan_incomplete clearance releases quarantine until caps reveal a risky scan" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+
+      node =
+        node_with_snapshot(project, %{
+          "config.txt" => "token: #{github_token()}\n",
+          "keep.txt" => "clean\n"
+        })
+
+      put_scan_config(:scan_max_files, 1)
+
+      {:ok, scan} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :scan_incomplete,
+          severity: :critical,
+          title: "Push scan incomplete",
+          details: %{stage: :push_scan, reason: :too_many_files}
+        })
+
+      assert {:ok, _resolved} =
+               Incidents.resolve(actor(owner), project.id, scan.id, resolution: :false_positive)
+
+      assert Incidents.node_false_positive_clearance?(project.id, node.id)
+      # The scan still overflows the cap, but clearance releases quarantine.
+      assert Portfolio.quarantine_status_with_source(project, node) == {:ok, :ok}
+      assert Portfolio.quarantine_status(project, node) == :ok
+
+      put_scan_config(:scan_max_files, 10_000)
+
+      refute Incidents.node_false_positive_clearance?(project.id, node.id)
+      assert Portfolio.quarantine_status(project, node) == :quarantined
+    end
+
+    test "proposal clearance follows the same latest-resolution rule" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+      parent = node_with_snapshot(project, %{"config.txt" => "token: none\n"})
+
+      result =
+        snapshot_tree(project, %{"config.txt" => "token: #{github_token()}\n"}, "secret result")
+
+      proposal =
+        meld_proposal(project, owner, [parent, node_with_snapshot(project, %{})], result)
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          proposal_id: proposal.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected in meld result",
+          details: %{patterns: [:github_token]}
+        })
+
+      refute Incidents.proposal_false_positive_clearance?(project.id, proposal.id)
+
+      assert {:ok, _resolved} =
+               Incidents.resolve(actor(owner), project.id, incident.id,
+                 resolution: :false_positive
+               )
+
+      assert Incidents.proposal_false_positive_clearance?(project.id, proposal.id)
     end
   end
 
@@ -629,6 +756,17 @@ defmodule Cadence.Server.IncidentsTest do
 
       assert Repo.get!(Incident, incident.id).status == :open
     end
+  end
+
+  defp put_scan_config(key, value) do
+    previous = Application.get_env(:cadence_server, key)
+    Application.put_env(:cadence_server, key, value)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:cadence_server, key),
+        else: Application.put_env(:cadence_server, key, previous)
+    end)
   end
 
   defp restart_pubsub do

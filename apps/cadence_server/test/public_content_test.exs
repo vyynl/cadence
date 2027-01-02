@@ -157,6 +157,18 @@ defmodule Cadence.Server.PublicContentTest do
       assert binary_part(text, 2, length) == @aws_key
       assert PublicContent.matches("key AKIAIOSFODNN7EXAMPLE") == []
     end
+
+    test "returns generic-assignment offsets and ignores invalid UTF-8" do
+      text = "prefix\nAPI_KEY=AbCd1234+/EfGhIj==\nsuffix\n"
+      matches = PublicContent.matches(text)
+
+      assert Enum.any?(matches, fn %{pattern: :generic_assignment, start: start, length: length} ->
+               start >= 0 and start + length <= byte_size(text) and
+                 String.valid?(binary_part(text, start, length))
+             end)
+
+      assert PublicContent.matches(<<0xFF, 0xFE>> <> " token: " <> @github_token) == []
+    end
   end
 
   describe "sensitive?/1" do

@@ -3,7 +3,7 @@ defmodule Cadence.Server.SearchTest do
 
   import Cadence.ServerFixtures
 
-  alias Cadence.Server.{Repo, Search, SearchCache}
+  alias Cadence.Server.{Incidents, Repo, Search, SearchCache}
   alias Cadence.Shared.Project
 
   setup do
@@ -255,6 +255,43 @@ defmodule Cadence.Server.SearchTest do
       hidden = Search.suggest("hidden hello")
       assert is_nil(group(hidden, "contents"))
       refute inspect(hidden) =~ "# hidden hello"
+    end
+
+    test "a false-positive released snapshot is indexed from redacted content" do
+      owner = Ecto.UUID.generate()
+      project = project(owner, %{name: "Released", slug: "released"})
+      membership(project, owner, :owner)
+      token = Cadence.ServerFixtures.github_token()
+
+      node =
+        node_with_snapshot(
+          project,
+          %{"notes.txt" => "unique needle #{token}\n"},
+          %{message: "Released", flags: [:functioning], created_at: @t0}
+        )
+
+      assert is_nil(group(Search.suggest("unique needle"), "contents"))
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          node_id: node.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected",
+          details: %{stage: :push_scan, patterns: [:github_token]}
+        })
+
+      assert {:ok, _resolved} =
+               Incidents.resolve(%{id: owner}, project.id, incident.id,
+                 resolution: :false_positive
+               )
+
+      result = Search.suggest("unique needle")
+      files = group(result, "contents").items
+      assert Enum.any?(files, &(&1.path == "notes.txt"))
+      refute inspect(result) =~ token
+      assert inspect(result) =~ "[REDACTED]"
     end
 
     test "binary blobs are not indexed" do

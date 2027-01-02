@@ -56,8 +56,8 @@ defmodule Cadence.Server.IncidentEvidence do
 
   Options:
     * `:raw?` — when true, return raw matched values (explicit reviewer reveal);
-      default false redacts matched ranges and hides sensitive-path bodies that
-      have no pattern matches.
+      default false redacts matched ranges and hides sensitive-path bodies even
+      when they also contain pattern matches.
   """
   @spec build(Project.t(), Incident.t(), keyword()) :: result()
   def build(%Project{} = project, %Incident{} = incident, opts \\ []) do
@@ -78,6 +78,103 @@ defmodule Cadence.Server.IncidentEvidence do
           truncated?: false
         }
     end
+  end
+
+  @doc """
+  Return a stable SHA-256 fingerprint of the current scanner findings for
+  `incident`, or `{:error, :unverifiable}` when the target cannot be scanned.
+
+  The fingerprint covers all flagged files (not just the bounded page excerpt):
+  paths, sensitive-path/binary flags, pattern names, and match offsets/lengths.
+  Raw secret values are never included in the hashed payload, persisted, or
+  logged. False-positive clearance compares this against the stored resolution
+  fingerprint so new scanner rules, findings, ignores, or caps do not inherit an
+  old override.
+  """
+  @spec fingerprint(Project.t(), Incident.t()) :: {:ok, String.t()} | {:error, :unverifiable}
+  def fingerprint(%Project{} = project, %Incident{} = incident) do
+    with {:ok, sha} <- fingerprint_target(project, incident),
+         {:ok, payload} <- fingerprint_payload(project, sha) do
+      {:ok, hash_term(payload)}
+    end
+  end
+
+  @doc "Whether the incident's stored false-positive fingerprint matches current evidence."
+  @spec current_evidence_matches?(Project.t(), Incident.t()) :: boolean()
+  def current_evidence_matches?(%Project{} = project, %Incident{} = incident) do
+    stored =
+      case incident.resolution_meta do
+        %{} = meta -> Map.get(meta, "scan_fingerprint") || Map.get(meta, :scan_fingerprint)
+        _other -> nil
+      end
+
+    with fingerprint when is_binary(fingerprint) <- stored,
+         {:ok, current} <- fingerprint(project, incident) do
+      current == fingerprint
+    else
+      _other -> false
+    end
+  end
+
+  defp fingerprint_target(project, %Incident{node_id: node_id}) when is_binary(node_id) do
+    case Repo.get_by(Node, id: node_id, project_id: project.id) do
+      %Node{git_commit_sha: sha} when is_binary(sha) -> {:ok, sha}
+      _other -> {:error, :unverifiable}
+    end
+  end
+
+  defp fingerprint_target(project, %Incident{proposal_id: proposal_id})
+       when is_binary(proposal_id) do
+    case Repo.get_by(Proposal, id: proposal_id, project_id: project.id) do
+      %Proposal{kind: :promotion} -> {:error, :unverifiable}
+      %Proposal{meld_commit_sha: sha} when is_binary(sha) -> {:ok, sha}
+      _other -> {:error, :unverifiable}
+    end
+  end
+
+  defp fingerprint_target(_project, _incident), do: {:error, :unverifiable}
+
+  defp fingerprint_payload(project, sha) do
+    case walk_target(project, sha) do
+      {:ok, blobs} ->
+        payload =
+          blobs
+          |> Enum.sort_by(& &1.path)
+          |> Enum.flat_map(fn %{path: path, content: content} ->
+            sensitive_path? =
+              PublicContent.sensitive_path?(path) and
+                not PublicContent.allowed_sensitive_path?(path)
+
+            binary? = PublicContent.binary?(content)
+            matches = if binary?, do: [], else: PublicContent.matches(content)
+
+            if sensitive_path? or matches != [] do
+              patterns = matches |> Enum.map(& &1.pattern) |> Enum.uniq() |> Enum.sort()
+
+              spans =
+                Enum.map(matches, fn match ->
+                  {match.pattern, match.start, match.length}
+                end)
+
+              [{path, sensitive_path?, binary?, patterns, spans}]
+            else
+              []
+            end
+          end)
+
+        {:ok, {:scanned, payload}}
+
+      {:error, reason} when reason in [:too_many_files, :too_many_bytes] ->
+        {:ok, {:incomplete, reason}}
+
+      {:error, _reason} ->
+        {:error, :unverifiable}
+    end
+  end
+
+  defp hash_term(payload) do
+    :crypto.hash(:sha256, :erlang.term_to_binary(payload))
+    |> Base.encode16(case: :lower)
   end
 
   defp node_evidence(project, node_id, raw?) do
@@ -105,22 +202,23 @@ defmodule Cadence.Server.IncidentEvidence do
     end
   end
 
-  defp walk_evidence(project, sha, raw?) do
+  defp walk_target(project, sha) do
     limits = Portfolio.scan_limits()
     repo = ProjectGit.open(project.id)
 
-    result =
-      try do
-        GitStore.walk_blobs(repo, sha,
-          max_files: limits.max_files,
-          max_bytes: limits.max_bytes,
-          ignore: project.ignore_patterns || []
-        )
-      rescue
-        _error -> {:error, :scan_failed}
-      end
+    try do
+      GitStore.walk_blobs(repo, sha,
+        max_files: limits.max_files,
+        max_bytes: limits.max_bytes,
+        ignore: project.ignore_patterns || []
+      )
+    rescue
+      _error -> {:error, :scan_failed}
+    end
+  end
 
-    case result do
+  defp walk_evidence(project, sha, raw?) do
+    case walk_target(project, sha) do
       {:ok, blobs} ->
         build_files(blobs, raw?)
 

@@ -4,7 +4,8 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
 
   The public `/proposals/:token` page stays the read-only, identity-free,
   capability view. This page is the authenticated counterpart: it lists every
-  proposal of the project, pending first, for any member with `can_view?/1`.
+  proposal of the project, pending first, for the decision-capable roles
+  (owner or trusted member with the per-project `approver` grant).
 
   Authorization runs in `handle_params/3` because a refused visitor must be
   redirected, and an `assign_async` failure cannot navigate. `mount/3` stays
@@ -14,16 +15,16 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
   Incident controls are rendered only for `can_decide?/1` and every event
   re-checks that role (Iron Law 10). Proposal-linked incidents resolve only
   after a clean re-scan — a remaining secret must be fixed by rejecting and
-  re-proposing — while node and project incidents resolve by acknowledgment
-  (§6.7).
+  re-proposing — while node and project incidents resolve by acknowledgment;
+  the dedicated incident page offers Confirm/Disregard (§6.7).
 
   ## Freshness
 
   After the socket connects, `handle_params/3` subscribes to `project:<id>`
   once. `{:proposal_created, …}` and `{:proposal_decided, …}` reload the
   queue, `{:incidents_changed, …}` reloads the incident panel, and every
-  handled event re-reads the membership before assigning `can_decide?` so a
-  revoked grant stops rendering the controls. A local decision or resolution
+  handled event re-reads the membership and fails closed (clearing payloads
+  and redirecting out) when a grant is revoked. A local decision or resolution
   keeps its explicit reload and may also receive its own broadcast, which is
   accepted as one redundant async load.
   """
@@ -35,6 +36,9 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
   alias Cadence.Server.{Authorization, Incidents, ProposalView, Proposals}
   alias Cadence.ServerWeb.Components.{Core, Incident}
   alias Cadence.ServerWeb.{Presentation, ProjectPane, ReviewAccess}
+  alias Phoenix.LiveView.AsyncResult
+
+  @review_error "Only the project owner or a granted approver can review proposals."
 
   @impl true
   def mount(_params, _session, socket) do
@@ -77,10 +81,7 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
         # payload carries it.
         {:noreply,
          socket
-         |> put_flash(
-           :error,
-           "Only the project owner or a granted approver can review proposals."
-         )
+         |> put_flash(:error, @review_error)
          |> push_navigate(to: ~p"/p/#{params["slug"]}")}
 
       {:error, :not_found} ->
@@ -112,15 +113,26 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
           verify: &ProposalView.verify_resolution/1
         )
 
-      socket
-      |> flash_resolution(result)
-      |> load_incidents()
-      |> then(&{:noreply, &1})
+      socket =
+        socket
+        |> refresh_role(project)
+        |> flash_resolution(result)
+
+      socket =
+        if socket.assigns.can_decide? do
+          assign_async(socket, :incidents, fn -> load_incidents(project, user.id) end)
+        else
+          revoked_access(
+            socket,
+            "Only the project owner or a granted approver may resolve incidents."
+          )
+        end
+
+      {:noreply, socket}
     else
       {:noreply,
-       put_flash(
+       revoked_access(
          socket,
-         :error,
          "Only the project owner or a granted approver may resolve incidents."
        )}
     end
@@ -130,22 +142,27 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
 
   @impl true
   def handle_info({:proposal_created, project_id, _proposal_id}, socket) do
-    {:noreply, reload_proposals_for(socket, project_id)}
+    {:noreply, with_fresh_decider(socket, project_id, @review_error, &reload_proposals/1)}
   end
 
   def handle_info({:proposal_decided, project_id, _proposal_id, _status}, socket) do
-    {:noreply, reload_proposals_for(socket, project_id)}
+    {:noreply, with_fresh_decider(socket, project_id, @review_error, &reload_proposals/1)}
   end
 
   def handle_info({:incidents_changed, project_id, _incident_id, _proposal_id, _node_id}, socket) do
-    {:noreply, reload_incidents_for(socket, project_id)}
+    {:noreply, with_fresh_decider(socket, project_id, @review_error, &reload_incidents/1)}
   end
 
   # A subscribed socket receives every project event; these cannot change the
-  # review queue or the incident panel.
-  def handle_info({:nodes_pushed, _project_id, _node_ids}, socket), do: {:noreply, socket}
+  # review queue or the incident panel, but they still re-check the decider
+  # role so a revoked grant fails closed.
+  def handle_info({:nodes_pushed, project_id, _node_ids}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, @review_error, & &1)}
+  end
 
-  def handle_info({:preferences_updated, _project_id, _user_id}, socket), do: {:noreply, socket}
+  def handle_info({:preferences_updated, project_id, _user_id}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, @review_error, & &1)}
+  end
 
   def handle_info({:project_deleted, project_id}, socket) do
     ProjectPane.project_deleted(socket, project_id)
@@ -265,11 +282,47 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
     end
   end
 
-  defp load_incidents(socket) do
+  defp reload_proposals(socket) do
     project = socket.assigns.project
     user_id = socket.assigns.current_user.id
+    assign_async(socket, :proposals, fn -> load_proposals(project, user_id) end)
+  end
 
+  defp reload_incidents(socket) do
+    project = socket.assigns.project
+    user_id = socket.assigns.current_user.id
     assign_async(socket, :incidents, fn -> load_incidents(project, user_id) end)
+  end
+
+  defp with_fresh_decider(socket, project_id, message, fun) do
+    if match?(%{id: ^project_id}, socket.assigns.project) do
+      socket = refresh_role(socket, socket.assigns.project)
+      if socket.assigns.can_decide?, do: fun.(socket), else: revoked_access(socket, message)
+    else
+      socket
+    end
+  end
+
+  defp revoked_access(socket, message) do
+    socket =
+      socket
+      |> assign(
+        can_decide?: false,
+        membership: nil,
+        proposals: AsyncResult.loading(),
+        incidents: AsyncResult.loading()
+      )
+      |> put_flash(:error, message)
+
+    case socket.assigns.project do
+      %{slug: slug} ->
+        socket
+        |> unsubscribe()
+        |> push_navigate(to: ~p"/p/#{slug}")
+
+      _other ->
+        socket
+    end
   end
 
   # The project id is only known once the slug resolves, so subscription
@@ -300,37 +353,6 @@ defmodule Cadence.ServerWeb.ReviewLive.Index do
     )
 
     assign(socket, :subscribed_project_id, nil)
-  end
-
-  defp reload_proposals_for(socket, project_id) do
-    case event_context(socket, project_id) do
-      nil ->
-        socket
-
-      {project, user_id} ->
-        socket
-        |> refresh_role(project)
-        |> assign_async(:proposals, fn -> load_proposals(project, user_id) end)
-    end
-  end
-
-  defp reload_incidents_for(socket, project_id) do
-    case event_context(socket, project_id) do
-      nil ->
-        socket
-
-      {project, user_id} ->
-        socket
-        |> refresh_role(project)
-        |> assign_async(:incidents, fn -> load_incidents(project, user_id) end)
-    end
-  end
-
-  defp event_context(socket, project_id) do
-    case {socket.assigns.project, socket.assigns[:current_user]} do
-      {%{id: ^project_id}, %{id: user_id}} -> {socket.assigns.project, user_id}
-      _other -> nil
-    end
   end
 
   # Mount authorization is not enough: a revoked grant must stop rendering the

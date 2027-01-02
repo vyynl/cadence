@@ -4,7 +4,7 @@ defmodule Cadence.Server.ProposalsTest do
   import Cadence.ServerFixtures
   import Ecto.Query
 
-  alias Cadence.Server.{Incident, Incidents, ProjectGit, Proposal, Proposals, Repo}
+  alias Cadence.Server.{Incident, Incidents, Portfolio, ProjectGit, Proposal, Proposals, Repo}
   alias Cadence.Shared.{GitStore, Node, Project}
 
   setup do
@@ -711,6 +711,49 @@ defmodule Cadence.Server.ProposalsTest do
       assert {:ok, approved} = Proposals.approve(actor(owner), project.id, proposal.id)
       assert approved.status == :approved
       assert [_node] = nodes_with_commit(project, result.commit)
+    end
+
+    test "approving a false-positive cleared meld transfers clearance to the new node" do
+      owner = Ecto.UUID.generate()
+      project = project(owner)
+      membership(project, owner, :owner)
+      [parent_a, parent_b] = meld_parents(project)
+      token = github_token()
+
+      result =
+        snapshot_tree(
+          project,
+          %{"config.txt" => "token: #{token}\n"},
+          "secret meld result"
+        )
+
+      {:ok, proposal} =
+        Proposals.create(actor(owner), meld_attrs(project, [parent_a, parent_b], result))
+
+      {:ok, incident} =
+        Incidents.open(%{
+          project_id: project.id,
+          proposal_id: proposal.id,
+          kind: :secret_detected,
+          severity: :critical,
+          title: "Secret detected in meld result",
+          details: %{patterns: [:github_token]}
+        })
+
+      assert {:ok, _resolved} =
+               Incidents.resolve(actor(owner), project.id, incident.id,
+                 resolution: :false_positive
+               )
+
+      assert {:ok, approved} = Proposals.approve(actor(owner), project.id, proposal.id)
+      assert approved.status == :approved
+
+      assert [node] = nodes_with_commit(project, result.commit)
+      assert Portfolio.quarantine_status(project, node) == :ok
+
+      assert {:ok, file} = Portfolio.read_file(project, node, "config.txt")
+      assert file.redacted?
+      refute file.content =~ token
     end
 
     test "broadcasts the decision and the pushed node for a meld" do

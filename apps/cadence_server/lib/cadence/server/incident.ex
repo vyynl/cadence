@@ -39,6 +39,7 @@ defmodule Cadence.Server.Incident do
     field(:severity, Ecto.Enum, values: @severities, default: :critical)
     field(:status, Ecto.Enum, values: @statuses, default: :open)
     field(:resolution, Ecto.Enum, values: @resolutions)
+    field(:resolution_meta, :map, default: %{})
     field(:title, :string)
     field(:details, :map, default: %{})
     field(:created_at, :utc_datetime_usec)
@@ -68,7 +69,8 @@ defmodule Cadence.Server.Incident do
   Requires a project, kind, severity, title, and details. A proposal or node
   reference is optional: a meld failure can alert the project without a
   proposal. Rejects `details` that contain secret-looking strings. `status`,
-  `resolution`, `resolved_at`, and `resolved_by` are server-owned.
+  `resolution`, `resolution_meta`, `resolved_at`, and `resolved_by` are
+  server-owned.
   """
   def changeset(incident \\ %__MODULE__{}, attrs) do
     incident

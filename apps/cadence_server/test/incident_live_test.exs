@@ -202,7 +202,7 @@ defmodule Cadence.ServerWeb.IncidentLiveTest do
 
       stored = Repo.get!(Cadence.Server.Incident, incident.id)
       assert stored.status == :resolved
-      assert stored.resolution == :acknowledged
+      assert stored.resolution == :confirmed
       assert stored.resolved_by == owner.id
       assert Portfolio.quarantine_status(project, node) == :quarantined
     end
@@ -323,38 +323,145 @@ defmodule Cadence.ServerWeb.IncidentLiveTest do
     end
   end
 
-  test "a revoked approver cannot post a comment or decide", %{
+  test "a forged disregard is refused for non-disregardable incidents", %{
+    conn: conn,
+    owner: owner,
+    project: project
+  } do
+    node = node_with_snapshot(project, %{"README.md" => "# Clean\n"})
+
+    {:ok, high} =
+      Incidents.open(%{
+        project_id: project.id,
+        node_id: node.id,
+        kind: :missing_objects,
+        severity: :high,
+        title: "Missing objects",
+        details: %{stage: :push_scan, reason: :missing_object}
+      })
+
+    {:ok, view, _html} =
+      live(signed_conn(conn, owner), "/p/incident-demo/incidents/#{high.id}")
+
+    render_async(view)
+    html = render_click(view, "disregard")
+
+    assert html =~ "This incident cannot be disregarded as a false positive."
+    assert Repo.get!(Cadence.Server.Incident, high.id).status == :open
+  end
+
+  test "a revoked approver is redirected when commenting", %{
     conn: conn,
     project: project,
     incident: incident
   } do
-    approver =
-      seed_user("incident-revoked@example.com", "Revoked Approver")
-
+    approver = seed_user("incident-revoked-comment@example.com", "Revoked Commenter")
     membership(project, approver.id, :trusted, %{approver: true})
 
     {:ok, view, _html} =
       live(signed_conn(conn, approver), "/p/incident-demo/incidents/#{incident.id}")
 
     assert render_async(view) =~ "Disregard as false positive"
+    revoke_approver(project, approver.id)
 
-    approver
-    |> then(&Repo.get_by!(Cadence.Shared.Membership, project_id: project.id, user_id: &1.id))
-    |> Ecto.Changeset.change(approver: false)
-    |> Repo.update!()
+    assert {:error, {:live_redirect, %{to: "/p/incident-demo"}}} =
+             view
+             |> form("form.comment-form", %{"body" => "Still deciding"})
+             |> render_submit()
 
-    refused =
-      view
-      |> form("form.comment-form", %{"body" => "Still deciding"})
-      |> render_submit()
-
-    assert refused =~ "Only the project owner or a granted approver may comment."
     assert Repo.get!(Cadence.Server.Incident, incident.id).status == :open
     assert Repo.aggregate(Cadence.Server.IncidentComment, :count) == 0
+  end
 
-    refused = render_click(view, "resolve")
-    assert refused =~ "Only the project owner or a granted approver may decide incidents."
+  test "a revoked approver is redirected when deciding or toggling raw evidence", %{
+    conn: conn,
+    project: project,
+    incident: incident
+  } do
+    approver = seed_user("incident-revoked-decide@example.com", "Revoked Decider")
+    membership(project, approver.id, :trusted, %{approver: true})
+
+    {:ok, view, _html} =
+      live(signed_conn(conn, approver), "/p/incident-demo/incidents/#{incident.id}")
+
+    {:ok, decide_view, _html} =
+      live(signed_conn(conn, approver), "/p/incident-demo/incidents/#{incident.id}")
+
+    render_async(view)
+    render_async(decide_view)
+    render_click(view, "toggle_raw")
+    assert render_async(view) =~ "Raw view — unfiltered content."
+
+    revoke_approver(project, approver.id)
+
+    assert {:error, {:live_redirect, %{to: "/p/incident-demo"}}} =
+             render_click(view, "toggle_raw")
+
+    assert {:error, {:live_redirect, %{to: "/p/incident-demo"}}} =
+             render_click(decide_view, "resolve")
+
     assert Repo.get!(Cadence.Server.Incident, incident.id).status == :open
+  end
+
+  test "revoking a grant fails closed on the next project event", %{
+    conn: conn,
+    project: project,
+    incident: incident
+  } do
+    approver = seed_user("incident-revoked-event@example.com", "Revoked Event")
+    membership(project, approver.id, :trusted, %{approver: true})
+
+    {:ok, view, _html} =
+      live(signed_conn(conn, approver), "/p/incident-demo/incidents/#{incident.id}")
+
+    render_async(view)
+    revoke_approver(project, approver.id)
+
+    other = node_with_snapshot(project, %{"README.md" => "# Other\n"})
+
+    {:ok, _other_incident} =
+      Incidents.open(%{
+        project_id: project.id,
+        node_id: other.id,
+        kind: :secret_detected,
+        severity: :critical,
+        title: "Other secret",
+        details: %{stage: :push_scan, patterns: [:github_token]}
+      })
+
+    assert assert_redirect(view, "/p/incident-demo")
+  end
+
+  test "re-resolving flashes the stored outcome, not the requested one", %{
+    conn: conn,
+    owner: owner,
+    incident: incident
+  } do
+    {:ok, _resolved} =
+      Incidents.resolve(%{id: owner.id}, incident.project_id, incident.id,
+        resolution: :false_positive
+      )
+
+    {:ok, view, _html} =
+      live(signed_conn(conn, owner), "/p/incident-demo/incidents/#{incident.id}")
+
+    render_async(view)
+    html = render_click(view, "confirm")
+
+    assert html =~ "Incident disregarded as a false positive."
+    refute html =~ "Incident resolved."
+  end
+
+  test "events on an unknown project do not crash the page", %{conn: conn, owner: owner} do
+    assert {:ok, view, _html} =
+             live(
+               signed_conn(conn, owner),
+               "/p/missing/incidents/#{Ecto.UUID.generate()}"
+             )
+
+    assert render(view) =~ "Project not found"
+    assert render_click(view, "toggle_raw") =~ "Project not found"
+    assert render_click(view, "resolve") =~ "Project not found"
   end
 
   test "an unknown incident renders a not-found state", %{
@@ -368,6 +475,13 @@ defmodule Cadence.ServerWeb.IncidentLiveTest do
       )
 
     assert render_async(view) =~ "Incident not found"
+  end
+
+  defp revoke_approver(project, user_id) do
+    project.id
+    |> then(&Repo.get_by!(Cadence.Shared.Membership, project_id: &1, user_id: user_id))
+    |> Ecto.Changeset.change(approver: false)
+    |> Repo.update!()
   end
 
   defp seed_user(email, name), do: Ash.Seed.seed!(User, %{email: email, name: name})

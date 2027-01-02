@@ -9,8 +9,9 @@ defmodule Cadence.Server.Incidents do
   re-runs the supplied verification callback unless the reviewer explicitly
   disregards the finding as a false positive; a still-risky target stays open.
   When every critical incident kind for a node/proposal is latest-resolved as
-  `:false_positive` and none is open, read paths release scan quarantine while
-  normal redaction and sensitive-path filtering remain.
+  `:false_positive` with a still-matching redacted-evidence fingerprint and
+  none is open, read paths release scan quarantine while normal redaction and
+  sensitive-path filtering remain.
 
   Committed changes broadcast `{:incidents_changed, project_id, incident_id,
   proposal_id, node_id}` on `project:<id>` so review and project pages can
@@ -25,7 +26,15 @@ defmodule Cadence.Server.Incidents do
 
   require Logger
 
-  alias Cadence.Server.{Authorization, Incident, IncidentComment, Repo}
+  alias Cadence.Server.{
+    Authorization,
+    Incident,
+    IncidentComment,
+    IncidentEvidence,
+    Proposal,
+    Repo
+  }
+
   alias Cadence.Shared.{Project, UUID}
 
   # Critical incidents sort first, so the cap can only hide lower-severity
@@ -169,8 +178,11 @@ defmodule Cadence.Server.Incidents do
   or `:false_positive`). A failed verification leaves the incident open and
   returns the error. `:false_positive` is an explicit reviewer override that
   records the false-positive outcome and skips the risk-preservation callback;
-  approval still re-verifies the stored result independently. Re-resolving an
-  already-resolved incident is idempotent (and skips verification).
+  it is only accepted for critical node/proposal `secret_detected` or
+  `scan_incomplete` incidents, and stores a fingerprint of the redacted
+  evidence so later scanner/rule changes invalidate the override. Approval
+  still re-verifies the stored result's integrity independently. Re-resolving
+  an already-resolved incident is idempotent (and skips verification).
 
   Verification runs **before** the `FOR UPDATE` transaction: a callback that
   walks the object store must not hold the incident row — or a pool
@@ -186,19 +198,14 @@ defmodule Cadence.Server.Incidents do
   def resolve(actor, project_id, incident_id, opts \\ []) do
     resolution = Keyword.get(opts, :resolution, :acknowledged)
 
-    verify =
-      if resolution == :false_positive do
-        fn _incident -> :ok end
-      else
-        Keyword.get(opts, :verify, fn _incident -> :ok end)
-      end
-
     with :ok <- validate_resolution(resolution),
          {:ok, project_id} <- uuid(project_id),
          {:ok, incident_id} <- uuid(incident_id),
          {:ok, _membership} <- authorize_decider(actor, project_id),
+         {:ok, project} <- fetch_project(project_id),
          {:ok, incident} <- fetch_incident(project_id, incident_id),
-         :ok <- verify_target(verify, incident) do
+         {:ok, resolution_meta} <- prepare_resolution(project, incident, resolution),
+         :ok <- verify_target(incident, resolution, opts) do
       case Repo.transaction(fn ->
              incident =
                Repo.one(
@@ -209,8 +216,11 @@ defmodule Cadence.Server.Incidents do
                ) || Repo.rollback(:not_found)
 
              case incident.status do
-               :resolved -> {incident, false}
-               :open -> {mark_resolved(incident, actor, resolution), true}
+               :resolved ->
+                 {incident, false}
+
+               :open ->
+                 {mark_resolved(incident, actor, resolution, resolution_meta), true}
              end
            end) do
         # Broadcast after commit, and only when the locked row actually
@@ -275,9 +285,57 @@ defmodule Cadence.Server.Incidents do
     end
   end
 
-  defp verify_target(_verify, %Incident{status: :resolved}), do: :ok
+  defp prepare_resolution(_project, %Incident{status: :resolved}, _resolution), do: {:ok, %{}}
+  defp prepare_resolution(_project, _incident, :acknowledged), do: {:ok, %{}}
+  defp prepare_resolution(_project, _incident, :confirmed), do: {:ok, %{}}
 
-  defp verify_target(verify, %Incident{} = incident) do
+  defp prepare_resolution(project, %Incident{} = incident, :false_positive) do
+    if false_positive_allowed?(incident) do
+      false_positive_meta(project, incident)
+    else
+      {:error, :not_disregardable}
+    end
+  end
+
+  defp false_positive_allowed?(%Incident{
+         severity: :critical,
+         kind: kind,
+         node_id: node_id,
+         proposal_id: proposal_id
+       })
+       when kind in [:secret_detected, :scan_incomplete] and
+              (is_binary(node_id) or is_binary(proposal_id)),
+       do: true
+
+  defp false_positive_allowed?(_incident), do: false
+
+  defp false_positive_meta(project, %Incident{} = incident) do
+    case IncidentEvidence.fingerprint(project, incident) do
+      {:ok, fingerprint} ->
+        {:ok, %{"scan_fingerprint" => fingerprint}}
+
+      {:error, :unverifiable} ->
+        if promotion_incident?(project, incident),
+          do: {:ok, %{}},
+          else: {:error, :unverifiable}
+    end
+  end
+
+  defp promotion_incident?(_project, %Incident{proposal_id: nil}), do: false
+
+  defp promotion_incident?(project, %Incident{proposal_id: proposal_id}) do
+    case Repo.get_by(Proposal, id: proposal_id, project_id: project.id) do
+      %Proposal{kind: :promotion} -> true
+      _other -> false
+    end
+  end
+
+  defp verify_target(%Incident{status: :resolved}, _resolution, _opts), do: :ok
+  defp verify_target(%Incident{}, :false_positive, _opts), do: :ok
+
+  defp verify_target(%Incident{} = incident, _resolution, opts) do
+    verify = Keyword.get(opts, :verify, fn _incident -> :ok end)
+
     case verify.(incident) do
       :ok -> :ok
       {:error, reason} -> {:error, reason}
@@ -285,17 +343,18 @@ defmodule Cadence.Server.Incidents do
     end
   end
 
-  defp mark_resolved(incident, actor, resolution) do
-    update_resolved(incident, actor.id, resolution)
+  defp mark_resolved(incident, actor, resolution, resolution_meta) do
+    update_resolved(incident, actor.id, resolution, resolution_meta)
   end
 
-  defp automatic_resolve(incident), do: update_resolved(incident, nil, nil)
+  defp automatic_resolve(incident), do: update_resolved(incident, nil, nil, %{})
 
-  defp update_resolved(incident, resolved_by, resolution) do
+  defp update_resolved(incident, resolved_by, resolution, resolution_meta) do
     incident
     |> Ecto.Changeset.change(
       status: :resolved,
       resolution: resolution,
+      resolution_meta: resolution_meta,
       resolved_at: DateTime.utc_now(),
       resolved_by: resolved_by
     )
@@ -360,16 +419,18 @@ defmodule Cadence.Server.Incidents do
           boolean()
   def node_false_positive_clearance?(project_id, node_id) do
     with {:ok, project_id} <- UUID.cast(project_id),
-         {:ok, node_id} <- UUID.cast(node_id) do
+         {:ok, node_id} <- UUID.cast(node_id),
+         %Project{} = project <- Repo.get(Project, project_id) do
       latest_resolutions_false_positive?(
         from(i in Incident,
           where:
             i.project_id == ^project_id and i.node_id == ^node_id and
               i.severity == :critical and i.kind in [:secret_detected, :scan_incomplete]
-        )
+        ),
+        project
       )
     else
-      :error -> false
+      _other -> false
     end
   end
 
@@ -383,20 +444,22 @@ defmodule Cadence.Server.Incidents do
         ) :: boolean()
   def proposal_false_positive_clearance?(project_id, proposal_id) do
     with {:ok, project_id} <- UUID.cast(project_id),
-         {:ok, proposal_id} <- UUID.cast(proposal_id) do
+         {:ok, proposal_id} <- UUID.cast(proposal_id),
+         %Project{} = project <- Repo.get(Project, project_id) do
       latest_resolutions_false_positive?(
         from(i in Incident,
           where:
             i.project_id == ^project_id and i.proposal_id == ^proposal_id and
               i.severity == :critical and i.kind in [:secret_detected, :scan_incomplete]
-        )
+        ),
+        project
       )
     else
-      :error -> false
+      _other -> false
     end
   end
 
-  defp latest_resolutions_false_positive?(query) do
+  defp latest_resolutions_false_positive?(query, project) do
     incidents = Repo.all(query |> order_by([i], asc: i.created_at, asc: i.id))
 
     by_kind = Enum.group_by(incidents, & &1.kind)
@@ -404,8 +467,69 @@ defmodule Cadence.Server.Incidents do
     by_kind != %{} and
       Enum.all?(by_kind, fn {_kind, rows} ->
         latest = List.last(rows)
-        latest.status == :resolved and latest.resolution == :false_positive
+
+        latest.status == :resolved and latest.resolution == :false_positive and
+          IncidentEvidence.current_evidence_matches?(project, latest)
       end)
+  end
+
+  @doc """
+  Copies current proposal false-positive clearance to the node materialized
+  from its approved meld result.
+
+  Approval creates/reuses a node carrying the same commit the reviewer
+  disregarded; without this audit record the new node would immediately
+  re-enter scan quarantine even though every critical proposal incident was
+  resolved as a false positive. Must run inside the approval transaction.
+  """
+  @spec transfer_false_positive_clearance(
+          Ecto.UUID.t() | String.t(),
+          Ecto.UUID.t() | String.t(),
+          Ecto.UUID.t() | String.t()
+        ) :: :ok
+  def transfer_false_positive_clearance(project_id, proposal_id, node_id) do
+    with {:ok, project_id} <- UUID.cast(project_id),
+         {:ok, proposal_id} <- UUID.cast(proposal_id),
+         {:ok, node_id} <- UUID.cast(node_id),
+         %Project{} <- Repo.get(Project, project_id),
+         true <- proposal_false_positive_clearance?(project_id, proposal_id),
+         false <- node_false_positive_clearance?(project_id, node_id) do
+      proposal_incidents =
+        from(i in Incident,
+          where:
+            i.project_id == ^project_id and i.proposal_id == ^proposal_id and
+              i.severity == :critical and i.kind in [:secret_detected, :scan_incomplete],
+          order_by: [asc: i.created_at, asc: i.id]
+        )
+        |> Repo.all()
+        |> Enum.group_by(& &1.kind)
+        |> Enum.map(fn {_kind, rows} -> List.last(rows) end)
+
+      now = DateTime.utc_now()
+
+      Enum.each(proposal_incidents, fn source ->
+        %Incident{
+          id: Ecto.UUID.generate(),
+          project_id: project_id,
+          node_id: node_id,
+          kind: source.kind,
+          severity: :critical,
+          status: :resolved,
+          resolution: :false_positive,
+          resolution_meta: source.resolution_meta || %{},
+          title: "False-positive clearance from proposal #{String.slice(proposal_id, 0, 8)}",
+          details: %{stage: :proposal_clearance},
+          created_at: now,
+          resolved_at: now,
+          resolved_by: source.resolved_by
+        }
+        |> Repo.insert!()
+      end)
+
+      :ok
+    else
+      _other -> :ok
+    end
   end
 
   @doc "Whether an open critical incident blocks approving the proposal."

@@ -419,13 +419,28 @@ defmodule Cadence.Server.Proposals do
         }
 
         case %Node{} |> Node.changeset(attrs) |> Repo.insert() do
-          {:ok, node} -> {:ok, %{node_id: node.id, created?: true, pin_changed?: false}}
-          {:error, %Ecto.Changeset{}} -> {:error, :invalid_result_node}
+          {:ok, node} ->
+            Incidents.transfer_false_positive_clearance(
+              proposal.project_id,
+              proposal.id,
+              node.id
+            )
+
+            {:ok, %{node_id: node.id, created?: true, pin_changed?: false}}
+
+          {:error, %Ecto.Changeset{}} ->
+            {:error, :invalid_result_node}
         end
 
       node ->
         with :ok <- ensure_node_approvable(proposal.project_id, node),
              {:ok, pin_changed?} <- pin_node(node) do
+          Incidents.transfer_false_positive_clearance(
+            proposal.project_id,
+            proposal.id,
+            node.id
+          )
+
           {:ok, %{node_id: node.id, created?: false, pin_changed?: pin_changed?}}
         end
     end

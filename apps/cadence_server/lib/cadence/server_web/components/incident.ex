@@ -13,7 +13,7 @@ defmodule Cadence.ServerWeb.Components.Incident do
 
   The caller owns authorization and the resolve event; the panel only decides
   which control label and style to show (proposal incidents are re-scanned,
-  node/project incidents are acknowledged).
+  this inline button acknowledges; the incident page offers Confirm/Disregard).
   """
 
   use Cadence.ServerWeb, :html

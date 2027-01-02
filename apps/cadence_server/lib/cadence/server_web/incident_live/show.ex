@@ -26,6 +26,7 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
   alias Cadence.ServerWeb.Components.Core
   alias Cadence.ServerWeb.{Presentation, ProjectPane, ReviewAccess}
   alias Cadence.Shared.UUID
+  alias Phoenix.LiveView.AsyncResult
 
   @impl true
   def mount(_params, _session, socket) do
@@ -119,9 +120,7 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
       end
     else
       {:noreply,
-       socket
-       |> refresh_roles(project)
-       |> put_flash(:error, "Only the project owner or a granted approver may comment.")}
+       revoked_access(socket, "Only the project owner or a granted approver may comment.")}
     end
   end
 
@@ -136,33 +135,49 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
        |> load_incident()}
     else
       {:noreply,
-       socket
-       |> refresh_roles(project)
-       |> put_flash(:error, "Only the project owner or a granted approver may view raw evidence.")}
+       revoked_access(
+         socket,
+         "Only the project owner or a granted approver may view raw evidence."
+       )}
     end
   end
 
+  def handle_event("confirm", _params, socket), do: decide(socket, :confirmed)
+  def handle_event("acknowledge", _params, socket), do: decide(socket, :acknowledged)
   def handle_event("resolve", _params, socket), do: decide(socket, :acknowledged)
-
   def handle_event("disregard", _params, socket), do: decide(socket, :false_positive)
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @impl true
   def handle_info({:incidents_changed, project_id, incident_id, _proposal_id, _node_id}, socket) do
-    if matching_project?(socket, project_id) and socket.assigns.incident_id == incident_id do
-      {:noreply, reload_project_event(socket, project_id)}
-    else
-      {:noreply, socket}
-    end
+    {:noreply,
+     with_fresh_decider(socket, project_id, fn socket ->
+       if socket.assigns.incident_id == incident_id, do: load_incident(socket), else: socket
+     end)}
   end
 
   def handle_info({:incident_comment_added, project_id, incident_id, _comment_id}, socket) do
-    if matching_project?(socket, project_id) and socket.assigns.incident_id == incident_id do
-      {:noreply, reload_project_event(socket, project_id)}
-    else
-      {:noreply, socket}
-    end
+    {:noreply,
+     with_fresh_decider(socket, project_id, fn socket ->
+       if socket.assigns.incident_id == incident_id, do: load_incident(socket), else: socket
+     end)}
+  end
+
+  def handle_info({:proposal_created, project_id, _proposal_id}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, & &1)}
+  end
+
+  def handle_info({:proposal_decided, project_id, _proposal_id, _status}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, & &1)}
+  end
+
+  def handle_info({:nodes_pushed, project_id, _node_ids}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, & &1)}
+  end
+
+  def handle_info({:preferences_updated, project_id, _user_id}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, & &1)}
   end
 
   def handle_info({:project_deleted, project_id}, socket) do
@@ -384,7 +399,7 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
             <div class="flex flex-wrap items-center gap-2">
               <Core.button
                 variant={:primary}
-                phx-click="resolve"
+                phx-click={if confirmable?(state.incident), do: "confirm", else: "acknowledge"}
                 phx-disable-with="Resolving…"
               >
                 {resolve_label(state.incident)}
@@ -503,20 +518,36 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
           verify: &ProposalView.verify_resolution/1
         )
 
-      socket
-      |> refresh_roles(project)
-      |> flash_resolution(result, resolution)
-      |> load_incident()
-      |> then(&{:noreply, &1})
+      socket =
+        socket
+        |> refresh_roles(project)
+        |> flash_resolution(result)
+
+      socket =
+        if socket.assigns.can_decide? do
+          load_incident(socket)
+        else
+          revoked_access(
+            socket,
+            "Only the project owner or a granted approver may decide incidents."
+          )
+        end
+
+      {:noreply, socket}
     else
       {:noreply,
-       socket
-       |> refresh_roles(project)
-       |> put_flash(:error, "Only the project owner or a granted approver may decide incidents.")}
+       revoked_access(
+         socket,
+         "Only the project owner or a granted approver may decide incidents."
+       )}
     end
   end
 
-  defp refresh_roles(socket, project) do
+  defp refresh_roles(socket, nil) do
+    assign(socket, membership: nil, can_decide?: false)
+  end
+
+  defp refresh_roles(socket, %{} = project) do
     membership = Authorization.membership(socket.assigns.current_user.id, project.id)
 
     assign(socket,
@@ -525,13 +556,41 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
     )
   end
 
-  defp reload_project_event(socket, project_id) do
+  defp with_fresh_decider(socket, project_id, fun) do
     if matching_project?(socket, project_id) do
-      socket
-      |> refresh_roles(socket.assigns.project)
-      |> load_incident()
+      socket = refresh_roles(socket, socket.assigns.project)
+
+      if socket.assigns.can_decide? do
+        fun.(socket)
+      else
+        revoked_access(
+          socket,
+          "Only the project owner or a granted approver can review incidents."
+        )
+      end
     else
       socket
+    end
+  end
+
+  defp revoked_access(socket, message) do
+    socket =
+      socket
+      |> assign(
+        raw_view?: false,
+        can_decide?: false,
+        incident_state: AsyncResult.loading()
+      )
+      |> put_flash(:error, message)
+
+    case socket.assigns.project do
+      %{slug: slug} ->
+        socket
+        |> unsubscribe()
+        |> push_navigate(to: ~p"/p/#{slug}")
+
+      _other ->
+        socket
     end
   end
 
@@ -546,15 +605,15 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
     Authorization.can_decide?(Authorization.membership(user_id, project.id))
   end
 
-  defp flash_resolution(socket, {:ok, _incident}, :false_positive) do
+  defp flash_resolution(socket, {:ok, %Incident{resolution: :false_positive}}) do
     put_flash(socket, :info, "Incident disregarded as a false positive.")
   end
 
-  defp flash_resolution(socket, {:ok, _incident}, _resolution) do
+  defp flash_resolution(socket, {:ok, _incident}) do
     put_flash(socket, :info, "Incident resolved.")
   end
 
-  defp flash_resolution(socket, {:error, :still_risky}, _resolution) do
+  defp flash_resolution(socket, {:error, :still_risky}) do
     put_flash(
       socket,
       :error,
@@ -562,11 +621,11 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
     )
   end
 
-  defp flash_resolution(socket, {:error, :unverifiable}, _resolution) do
+  defp flash_resolution(socket, {:error, :unverifiable}) do
     put_flash(socket, :error, "The result could not be scanned, so the incident stays open.")
   end
 
-  defp flash_resolution(socket, {:error, :integrity_failed}, _resolution) do
+  defp flash_resolution(socket, {:error, :integrity_failed}) do
     put_flash(
       socket,
       :error,
@@ -574,11 +633,15 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
     )
   end
 
-  defp flash_resolution(socket, {:error, :not_found}, _resolution) do
+  defp flash_resolution(socket, {:error, :not_disregardable}) do
+    put_flash(socket, :error, "This incident cannot be disregarded as a false positive.")
+  end
+
+  defp flash_resolution(socket, {:error, :not_found}) do
     put_flash(socket, :error, "This incident no longer exists.")
   end
 
-  defp flash_resolution(socket, {:error, :forbidden}, _resolution) do
+  defp flash_resolution(socket, {:error, :forbidden}) do
     put_flash(
       socket,
       :error,
@@ -586,7 +649,7 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
     )
   end
 
-  defp flash_resolution(socket, {:error, _reason}, _resolution) do
+  defp flash_resolution(socket, {:error, _reason}) do
     put_flash(socket, :error, "The incident could not be resolved.")
   end
 
@@ -621,14 +684,24 @@ defmodule Cadence.ServerWeb.IncidentLive.Show do
   defp resolution_label(:acknowledged), do: "acknowledged"
   defp resolution_label(_other), do: "resolved"
 
-  defp resolve_label(%Incident{kind: kind})
+  defp confirmable?(%Incident{kind: kind})
        when kind in [:secret_detected, :scan_incomplete],
-       do: "Confirm finding"
+       do: true
 
-  defp resolve_label(_incident), do: "Acknowledge"
+  defp confirmable?(_incident), do: false
 
-  defp disregardable?(%Incident{severity: :critical, kind: kind})
-       when kind in [:secret_detected, :scan_incomplete],
+  defp resolve_label(%Incident{} = incident) do
+    if confirmable?(incident), do: "Confirm finding", else: "Acknowledge"
+  end
+
+  defp disregardable?(%Incident{
+         severity: :critical,
+         kind: kind,
+         node_id: node_id,
+         proposal_id: proposal_id
+       })
+       when kind in [:secret_detected, :scan_incomplete] and
+              (is_binary(node_id) or is_binary(proposal_id)),
        do: true
 
   defp disregardable?(_incident), do: false

@@ -1283,7 +1283,7 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert assert_redirect(show, "/")["info"] == "This project was deleted."
     end
 
-    test "a revoked approver click is refused and removes the controls", %{
+    test "a revoked approver click is refused and redirects out of review", %{
       conn: conn,
       project: project,
       proposal: proposal
@@ -1296,15 +1296,11 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
 
       revoke_approver(project, approver.id)
 
-      refused = render_click(view, "approve")
-      assert refused =~ "Only the project owner or a granted approver may decide."
-      html = render_async(view)
-      refute html =~ "Approve"
-      refute html =~ "Reject"
+      assert {:error, {:live_redirect, %{to: "/p/demo"}}} = render_click(view, "approve")
       assert Repo.get!(Cadence.Server.Proposal, proposal.id).status == :pending
     end
 
-    test "revoking an approver grant removes the controls on the next event", %{
+    test "revoking an approver grant fails closed on the next project event", %{
       conn: conn,
       project: project,
       proposal: proposal
@@ -1322,16 +1318,12 @@ defmodule Cadence.ServerWeb.ReviewLiveTest do
       assert render_async(show) =~ "Approve"
 
       revoke_approver(project, approver.id)
-      # A proposal-linked incident is one of the events Show reacts to, so it
-      # must refresh the role as well as the payload.
+      # A proposal-linked incident is one of the events both pages react to, so
+      # it must re-check the role and fail closed before reloading any payload.
       open_proposal_incident(proposal)
 
-      refute render_async(index) =~ ~s(phx-click="resolve_incident")
-
-      show_html = render_async(show)
-      refute show_html =~ "Approve"
-      refute show_html =~ "Reject"
-      assert show_html =~ "pending"
+      assert assert_redirect(index, "/p/demo")
+      assert assert_redirect(show, "/p/demo")
     end
   end
 

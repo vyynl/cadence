@@ -30,9 +30,10 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
   would promote/attach (`Proposals.decision_node/1`): that node blocks the
   decision even though it does not isolate the result. Incidents on unrelated
   nodes are ignored so they never pay the capped blob walks. Every handled
-  event re-reads the membership, so a revoked grant removes the controls on the
-  next event. The decision itself also re-reads the membership and the context
-  re-checks incidents and roles, so a stale click still fails closed with
+  project event re-reads the membership, and a revoked grant fails closed by
+  clearing the page payload and redirecting out of the review page. The
+  decision itself also re-reads the membership and the context re-checks
+  incidents and roles, so a stale click still fails closed with
   `:blocked`/`:forbidden`.
   """
 
@@ -52,6 +53,8 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
   alias Cadence.ServerWeb.{Presentation, ProjectPane, ReviewAccess}
   alias Cadence.Shared.{Project, UUID}
   alias Phoenix.LiveView.AsyncResult
+
+  @review_error "Only the project owner or a granted approver can review proposals."
 
   @impl true
   def mount(_params, _session, socket) do
@@ -142,24 +145,33 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
 
   @impl true
   def handle_info({:proposal_decided, project_id, proposal_id, _status}, socket) do
-    {:noreply, reload_after_event(socket, project_id, proposal_id)}
+    {:noreply,
+     with_fresh_decider(socket, project_id, @review_error, fn socket ->
+       if socket.assigns.proposal_id == proposal_id, do: load_review(socket), else: socket
+     end)}
   end
 
   def handle_info({:incidents_changed, project_id, _incident_id, proposal_id, node_id}, socket) do
-    if incident_relevant?(socket, proposal_id, node_id) do
-      {:noreply, reload_project_event(socket, project_id)}
-    else
-      {:noreply, socket}
-    end
+    {:noreply,
+     with_fresh_decider(socket, project_id, @review_error, fn socket ->
+       if incident_relevant?(socket, proposal_id, node_id), do: load_review(socket), else: socket
+     end)}
   end
 
   # A subscribed socket receives every project event; a creation elsewhere, a
-  # pushed node, and preference writes cannot change this proposal.
-  def handle_info({:proposal_created, _project_id, _proposal_id}, socket), do: {:noreply, socket}
+  # pushed node, and preference writes cannot change this proposal, but they
+  # still re-check the decider role so a revoked grant fails closed.
+  def handle_info({:proposal_created, project_id, _proposal_id}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, @review_error, & &1)}
+  end
 
-  def handle_info({:nodes_pushed, _project_id, _node_ids}, socket), do: {:noreply, socket}
+  def handle_info({:nodes_pushed, project_id, _node_ids}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, @review_error, & &1)}
+  end
 
-  def handle_info({:preferences_updated, _project_id, _user_id}, socket), do: {:noreply, socket}
+  def handle_info({:preferences_updated, project_id, _user_id}, socket) do
+    {:noreply, with_fresh_decider(socket, project_id, @review_error, & &1)}
+  end
 
   def handle_info({:project_deleted, project_id}, socket) do
     ProjectPane.project_deleted(socket, project_id)
@@ -346,6 +358,8 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
     """
   end
 
+  defp load_review(%{assigns: %{can_decide?: false}} = socket), do: socket
+
   defp load_review(socket) do
     socket = refresh_project(socket)
     project = socket.assigns.project
@@ -394,15 +408,6 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
     assign(socket, :subscribed_project_id, nil)
   end
 
-  # A decision only matters to its own page.
-  defp reload_after_event(socket, project_id, proposal_id) do
-    if socket.assigns.proposal_id == proposal_id do
-      reload_project_event(socket, project_id)
-    else
-      socket
-    end
-  end
-
   # An incident matters when it touches this proposal or the node the decision
   # would promote/attach. Anything else keeps the page — and the capped blob
   # walks — untouched.
@@ -435,11 +440,10 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
     end
   end
 
-  defp reload_project_event(socket, project_id) do
+  defp with_fresh_decider(socket, project_id, message, fun) do
     if match?(%{id: ^project_id}, socket.assigns.project) do
-      socket
-      |> refresh_roles(socket.assigns.project)
-      |> load_review()
+      socket = refresh_roles(socket, socket.assigns.project)
+      if socket.assigns.can_decide?, do: fun.(socket), else: revoked_access(socket, message)
     else
       socket
     end
@@ -454,6 +458,27 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
       can_decide?: Authorization.can_decide?(membership),
       can_manage?: Authorization.can_manage?(membership)
     )
+  end
+
+  defp revoked_access(socket, message) do
+    socket =
+      socket
+      |> assign(
+        can_decide?: false,
+        can_manage?: false,
+        review: AsyncResult.loading()
+      )
+      |> put_flash(:error, message)
+
+    case socket.assigns.project do
+      %Project{slug: slug} ->
+        socket
+        |> unsubscribe()
+        |> push_navigate(to: ~p"/p/#{slug}")
+
+      _other ->
+        socket
+    end
   end
 
   defp load_payload(project, proposal_id, user_id) do
@@ -514,20 +539,22 @@ defmodule Cadence.ServerWeb.ReviewLive.Show do
     if fresh_decider?(user, project) do
       result = decision_call(user, project, socket.assigns.proposal_id, decision)
 
-      socket
-      |> refresh_roles(project)
-      |> flash_decision(result)
-      |> load_review()
-      |> then(&{:noreply, &1})
-    else
       socket =
-        case project do
-          %{} = project -> reload_project_event(socket, project.id)
-          _other -> socket
+        socket
+        |> refresh_roles(project)
+        |> flash_decision(result)
+
+      socket =
+        if socket.assigns.can_decide? do
+          load_review(socket)
+        else
+          revoked_access(socket, "Only the project owner or a granted approver may decide.")
         end
 
+      {:noreply, socket}
+    else
       {:noreply,
-       put_flash(socket, :error, "Only the project owner or a granted approver may decide.")}
+       revoked_access(socket, "Only the project owner or a granted approver may decide.")}
     end
   end
 

@@ -557,15 +557,15 @@ defmodule Cadence.Server.Portfolio do
       {:ok, :quarantined}
     else
       case scan_quarantine_status(project, node, opts) do
-        {:ok, :quarantined} ->
+        {:ok, :ok} ->
+          {:ok, :ok}
+
+        scan_result ->
           if Incidents.node_false_positive_clearance?(project.id, node.id) do
             {:ok, :ok}
           else
-            {:ok, :quarantined}
+            scan_result
           end
-
-        other ->
-          other
       end
     end
   end

@@ -2,7 +2,7 @@ defmodule Cadence.Server.IncidentComment do
   @moduledoc """
   A reviewer discussion note attached to an incident (spec §6.7, §7.2).
 
-  Server-only and member/reviewer-scoped. Bodies are stored as plain text
+  Server-only and decider-scoped. Bodies are stored as plain text
   (trimmed, at most 4,000 characters), rendered escaped in the review UI, and
   never logged.
   """

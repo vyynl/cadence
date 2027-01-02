@@ -174,6 +174,43 @@ defmodule Cadence.ServerWeb.ProposalPageTest do
     assert html =~ "pending"
   end
 
+  test "false-positive disregard releases the public result quarantine without exposing values",
+       %{
+         conn: conn,
+         project: project,
+         owner: owner,
+         parent_a: parent_a,
+         parent_b: parent_b
+       } do
+    result =
+      snapshot_tree(
+        project,
+        %{"config.txt" => "token: #{@token}\n"},
+        "secret result"
+      )
+
+    proposal = meld_proposal(project, owner, [parent_a, parent_b], result)
+
+    {:ok, incident} =
+      Incidents.open(%{
+        project_id: project.id,
+        proposal_id: proposal.id,
+        kind: :secret_detected,
+        severity: :critical,
+        title: "Secret detected in meld result",
+        details: %{patterns: [:github_token]}
+      })
+
+    assert {:ok, _resolved} =
+             Incidents.resolve(%{id: owner}, project.id, incident.id, resolution: :false_positive)
+
+    html = conn |> get("/proposals/#{proposal.token}") |> html_response(200)
+
+    assert html =~ "config.txt"
+    refute html =~ @token
+    refute html =~ "Result hidden for review"
+  end
+
   test "isolates the result while a critical incident is open", %{
     conn: conn,
     project: project,

@@ -666,7 +666,7 @@ defmodule Cadence.Server.Actions.Runs do
     try do
       with :ok <- ensure_run_dir(run_dir, out_dir),
            {:ok, blobs} <- load_snapshot(project, node),
-           :ok <- check_content(blobs),
+           :ok <- check_content(project, node, blobs),
            :ok <- touch(run),
            :ok <- write_snapshot(blobs, code_dir),
            {:ok, image} <- resolve_image(docker, project, node, code_dir, blobs),
@@ -714,8 +714,13 @@ defmodule Cadence.Server.Actions.Runs do
     end
   end
 
-  defp check_content(blobs) do
-    if PublicContent.quarantine?(blobs), do: {:error, :quarantined}, else: :ok
+  defp check_content(project, node, blobs) do
+    if PublicContent.quarantine?(blobs) and
+         not Incidents.node_false_positive_clearance?(project.id, node.id) do
+      {:error, :quarantined}
+    else
+      :ok
+    end
   end
 
   defp resolve_image(docker, project, node, code_dir, blobs) do

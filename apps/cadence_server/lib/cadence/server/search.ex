@@ -586,13 +586,15 @@ defmodule Cadence.Server.Search do
           []
         else
           limits = Portfolio.scan_limits()
+          clearance? = Incidents.node_false_positive_clearance?(project.id, node.id)
 
           key = {
             project.id,
             node.git_commit_sha,
             limits.max_files,
             limits.max_bytes,
-            project.ignore_patterns || []
+            project.ignore_patterns || [],
+            clearance?
           }
 
           case SearchCache.get(key) do
@@ -600,7 +602,7 @@ defmodule Cadence.Server.Search do
               docs
 
             :miss ->
-              docs = build_docs(project, node, limits)
+              docs = build_docs(project, node, limits, clearance?)
               SearchCache.put(key, docs)
               docs
           end
@@ -608,14 +610,14 @@ defmodule Cadence.Server.Search do
     end
   end
 
-  defp build_docs(project, node, limits) do
+  defp build_docs(project, node, limits, clearance?) do
     case GitStore.walk_blobs(ProjectGit.open(project.id), node.git_commit_sha,
            max_files: limits.max_files,
            max_bytes: limits.max_bytes,
            ignore: project.ignore_patterns
          ) do
       {:ok, blobs} ->
-        if PublicContent.quarantine?(blobs) do
+        if PublicContent.quarantine?(blobs) and not clearance? do
           []
         else
           file_max_bytes = config_int(:file_max_bytes, 524_288)
