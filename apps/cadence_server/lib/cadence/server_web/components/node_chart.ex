@@ -2,11 +2,17 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
   @moduledoc """
   Compact horizontal recent-history chart used on the public portfolio.
 
-  Renders real recent nodes left-to-right (oldest to newest), keeps parent
-  edges that fall inside the sampled window, and gives every node a real link
-  to its project node page with a hover/focus tooltip. It is shared by the
+  Renders real recent nodes left-to-right (topological oldest to newest), keeps
+  parent edges that fall inside the sampled window, and gives every node a real
+  link to its project node page with a hover/focus tooltip. It is shared by the
   project cards and the project spotlight so both carry the same visual and
   interaction language.
+
+  Imported Git nodes carry author timestamps, which can tie or go backwards
+  along the parent chain. The chart therefore selects a connected recent
+  window by walking ancestors from a tip and orders the selected nodes
+  topologically (timestamp only breaks unrelated ties) before laying out x
+  positions and lanes.
   """
 
   use Cadence.ServerWeb, :html
@@ -51,7 +57,7 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
 
   def node_chart(assigns) do
     limit = assigns.limit || if(assigns.variant == :spotlight, do: 8, else: 6)
-    nodes = assigns.nodes |> Enum.take(limit) |> Enum.reverse()
+    nodes = recent_window(assigns.nodes, limit)
     chart = layout(nodes, assigns.variant)
 
     assigns =
@@ -131,15 +137,61 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
   end
 
   @doc """
+  Select up to `limit` recent nodes as a connected topological window.
+
+  The input may be newest-first (as returned by `Portfolio.list_projects/1`);
+  the result is oldest-first and parent-before-child. Starting at a tip in the
+  supplied pool, ancestors are walked until `limit` nodes are collected; any
+  remaining slots are filled from the newest leftover pool nodes when the
+  ancestry ends early. This keeps an imported history contiguous even when
+  author timestamps tie or invert across a parent/child pair.
+  """
+  @spec recent_window([map()], pos_integer()) :: [map()]
+  def recent_window(nodes, limit) when is_list(nodes) and is_integer(limit) and limit > 0 do
+    pool = Enum.uniq_by(nodes, & &1.id)
+
+    cond do
+      pool == [] ->
+        []
+
+      length(pool) <= limit ->
+        topo_sort(pool)
+
+      true ->
+        by_id = Map.new(pool, &{&1.id, &1})
+        seed = seed_node(pool, by_id)
+        selected = collect_ancestors([seed.id], by_id, limit, MapSet.new(), [])
+        selected_ids = MapSet.new(selected, & &1.id)
+
+        filled =
+          if length(selected) < limit do
+            remaining =
+              pool
+              |> Enum.reject(&MapSet.member?(selected_ids, &1.id))
+              |> Enum.sort_by(&sort_key/1, :desc)
+              |> Enum.take(limit - length(selected))
+
+            selected ++ remaining
+          else
+            selected
+          end
+
+        topo_sort(filled)
+    end
+  end
+
+  @doc """
   Lay out chronological nodes for the horizontal chart.
 
-  `nodes` must be oldest first. Returns the SVG metrics plus nodes with `x`,
-  `y`, `flag`, and tooltip placement, and cubic edges for parent links inside
-  the window.
+  `nodes` are ordered parent-before-child topologically (ties broken by
+  timestamp) before x positions and lanes are assigned. Returns the SVG metrics
+  plus nodes with `x`, `y`, `flag`, and tooltip placement, and cubic edges for
+  parent links inside the window.
   """
   @spec layout([map()], :card | :spotlight) :: map()
   def layout(nodes, variant \\ :card) do
     dims = Map.fetch!(@variants, variant)
+    nodes = topo_sort(nodes)
     count = length(nodes)
     lanes = assign_lanes(nodes)
     lane_values = Map.values(lanes)
@@ -346,4 +398,116 @@ defmodule Cadence.ServerWeb.Components.NodeChart do
   defp primary_flag(flags) do
     Enum.find(@flag_priority, &(&1 in flags))
   end
+
+  defp seed_node(pool, by_id) do
+    parent_ids =
+      pool
+      |> Enum.flat_map(fn node ->
+        Enum.filter(node.parents || [], &Map.has_key?(by_id, &1))
+      end)
+      |> MapSet.new()
+
+    leaves = Enum.reject(pool, &MapSet.member?(parent_ids, &1.id))
+    candidates = if leaves == [], do: pool, else: leaves
+    Enum.max_by(candidates, &sort_key/1)
+  end
+
+  defp collect_ancestors(_queue, _by_id, limit, _visited, acc)
+       when length(acc) >= limit,
+       do: Enum.reverse(acc)
+
+  defp collect_ancestors([], _by_id, _limit, _visited, acc), do: Enum.reverse(acc)
+
+  defp collect_ancestors([id | rest], by_id, limit, visited, acc) do
+    if MapSet.member?(visited, id) or not Map.has_key?(by_id, id) do
+      collect_ancestors(rest, by_id, limit, visited, acc)
+    else
+      node = Map.fetch!(by_id, id)
+
+      parents =
+        node.parents
+        |> List.wrap()
+        |> Enum.filter(&Map.has_key?(by_id, &1))
+        |> Enum.sort_by(fn parent_id -> sort_key(Map.fetch!(by_id, parent_id)) end, :desc)
+
+      collect_ancestors(
+        rest ++ parents,
+        by_id,
+        limit,
+        MapSet.put(visited, id),
+        [node | acc]
+      )
+    end
+  end
+
+  defp topo_sort(nodes) when is_list(nodes) do
+    nodes = Enum.uniq_by(nodes, & &1.id)
+    ids = MapSet.new(nodes, & &1.id)
+    by_id = Map.new(nodes, &{&1.id, &1})
+
+    indegree =
+      Map.new(nodes, fn node ->
+        {node.id, Enum.count(node.parents || [], &MapSet.member?(ids, &1))}
+      end)
+
+    children =
+      Enum.reduce(nodes, %{}, fn node, acc ->
+        Enum.reduce(node.parents || [], acc, fn parent_id, acc ->
+          if MapSet.member?(ids, parent_id) do
+            Map.update(acc, parent_id, [node.id], &[node.id | &1])
+          else
+            acc
+          end
+        end)
+      end)
+
+    topo_loop(ids, indegree, children, by_id, [])
+  end
+
+  defp topo_loop(remaining, indegree, children, by_id, acc) do
+    if MapSet.size(remaining) == 0 do
+      Enum.reverse(acc)
+    else
+      ready =
+        remaining
+        |> MapSet.to_list()
+        |> Enum.filter(fn id -> Map.get(indegree, id, 0) == 0 end)
+
+      case ready do
+        [] ->
+          # A malformed cycle is impossible for stored DAG nodes; fail safe by
+          # appending the remaining nodes in timestamp order.
+          rest =
+            remaining
+            |> MapSet.to_list()
+            |> Enum.map(&Map.fetch!(by_id, &1))
+            |> Enum.sort_by(&sort_key/1)
+
+          Enum.reverse(acc) ++ rest
+
+        _ready ->
+          next_id = Enum.min_by(ready, fn id -> sort_key(Map.fetch!(by_id, id)) end)
+
+          next_indegree =
+            Enum.reduce(Map.get(children, next_id, []), indegree, fn child_id, ind ->
+              Map.update(ind, child_id, 0, &(&1 - 1))
+            end)
+
+          topo_loop(
+            MapSet.delete(remaining, next_id),
+            next_indegree,
+            children,
+            by_id,
+            [Map.fetch!(by_id, next_id) | acc]
+          )
+      end
+    end
+  end
+
+  defp sort_key(node) do
+    {datetime_key(node.created_at), node.id}
+  end
+
+  defp datetime_key(%DateTime{} = datetime), do: DateTime.to_unix(datetime, :microsecond)
+  defp datetime_key(_other), do: 0
 end

@@ -182,6 +182,10 @@ Notable changes to Cadence. The format follows
 
 ### Fixed
 
+- Portfolio recent-node charts now select a connected ancestor window from a
+  tip and lay nodes out topologically (timestamp only breaks unrelated ties),
+  so imported histories with tied or inverted author timestamps no longer draw
+  backwards segments, crossing arcs, or disconnected dots.
 - Secret assignment detection also catches underscore-prefixed env keys
   (`OPENAI_API_KEY=`, `DATABASE_PASSWORD=`, `AWS_SECRET_ACCESS_KEY=`),
   `sk-proj-*` keys, and quoted passphrases containing spaces, while narrowing
